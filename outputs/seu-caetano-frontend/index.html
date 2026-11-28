@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#13795b">
+  <title>Seu Caetano do Sul</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+<div class="wrap">
+<header class="top"><div class="brand"><div class="logo" aria-hidden="true">S</div><div><div class="eyebrow">Projeto de saúde digital</div><h1>Seu Caetano do Sul</h1></div></div><span class="demo-badge">Protótipo demonstrativo</span></header>
+<section class="hero" aria-labelledby="title"><div><div class="eyebrow">Acesso simples · cuidado conectado</div><h2 id="title">Mais facilidade para cuidar da sua saúde.</h2><p>Encontre serviços, organize seus agendamentos e acompanhe informações da rede em uma experiência feita para ser acessível.</p></div><div class="hero-mark" aria-hidden="true">✳</div></section>
+<nav class="nav" aria-label="Frentes do protótipo" role="tablist"><button role="tab" id="tab-cidadao" aria-controls="view-cidadao" aria-selected="true" tabindex="0">Para cidadãos</button><button role="tab" id="tab-risco" aria-controls="view-risco" aria-selected="false" tabindex="-1">Prevenção de faltas</button><button role="tab" id="tab-gestao" aria-controls="view-gestao" aria-selected="false" tabindex="-1">Painel de gestão</button></nav>
+<div class="notice" role="note"><strong>Demonstração com dados fictícios.</strong> Nenhuma mensagem é enviada e nenhuma consulta real é criada, alterada ou cancelada.</div>
+<main id="conteudo">
+<section class="view active" role="tabpanel" id="view-cidadao" aria-labelledby="tab-cidadao">
+<div class="grid cols"><article class="card"><h3>Como posso ajudar?</h3><p class="sub">Escreva com suas palavras. Você também pode escolher um exemplo.</p><div class="chatbox" id="chat" role="log" aria-live="polite" aria-relevant="additions text"><div class="bubble assistant">Olá! Posso ajudar você a encontrar um serviço ou entender como confirmar, cancelar ou pedir remarcação de um agendamento.</div></div><div class="row compose"><label class="sr" for="msg">Digite sua solicitação</label><input id="msg" type="text" placeholder="Ex.: Quero remarcar uma consulta" autocomplete="off"><button class="btn primary" id="send">Enviar</button><button class="btn secondary" id="voice" aria-label="Falar solicitação">🎙 Falar</button></div><div class="chat-actions" aria-label="Sugestões"><button class="chip example">Quais serviços estão disponíveis?</button><button class="chip example">Quero remarcar</button><button class="chip example">Preciso cancelar</button></div><p class="hint" id="voice-status">A voz é opcional. Você pode usar o campo de texto e o teclado.</p></article>
+<aside class="card"><h3>Serviços em destaque</h3><p class="sub">Exemplos para explorar no protótipo</p><div id="service-list" aria-live="polite"></div><p id="services-status" class="smallprint" role="status">Carregando serviços...</p><p class="smallprint">A disponibilidade real deve vir de sistemas oficiais autorizados.</p></aside></div>
+</section>
+<section class="view" role="tabpanel" id="view-risco" aria-labelledby="tab-risco" hidden>
+<div class="grid cols"><article class="card"><h3>Demonstração de priorização de lembretes</h3><p class="sub">Registros fictícios do Supabase. As faixas são exemplos demonstrativos, não previsões validadas.</p><div class="table-wrap"><table><caption class="sr">Agendamentos sintéticos e faixas de risco demonstrativas</caption><thead><tr><th>Agendamento</th><th>Unidade / especialidade</th><th>Dias até a consulta</th><th>Faixa demo</th><th>Ação sugerida</th></tr></thead><tbody></tbody></table><p id="risk-status" class="smallprint" role="status">Carregando registros fictícios...</p></div></article><aside class="card"><h3>Como evoluir para um modelo real</h3><p class="sub">A demonstração deixa explícito o caminho de validação.</p><ol><li>Definir a falta e o momento da previsão.</li><li>Usar histórico autorizado e minimizado.</li><li>Comparar com uma regra de referência.</li><li>Avaliar erros, cobertura e calibração.</li><li>Revisar vieses antes de apoiar decisões.</li></ol><div class="notice" style="margin:0"><strong>Importante:</strong> os dados deste protótipo são fabricados. Não usar para decidir atendimento real.</div></aside></div>
+</section>
+<section class="view" role="tabpanel" id="view-gestao" aria-labelledby="tab-gestao" hidden>
+<div class="grid four"><article class="card kpi"><div class="label">Agendamentos na janela</div><div class="num">—</div><div class="delta">Carregando...</div></article><article class="card kpi"><div class="label">Confirmados</div><div class="num">—</div><div class="delta">Carregando...</div></article><article class="card kpi"><div class="label">Cancelamentos</div><div class="num">—</div><div class="delta">Carregando...</div></article><article class="card kpi"><div class="label">Vagas reaproveitadas</div><div class="num">—</div><div class="delta">Carregando...</div></article></div>
+<div class="grid cols" style="margin-top:16px"><article class="card"><h3>Faltas por unidade</h3><p class="sub">Percentual calculado entre faltas e consultas realizadas nos registros sintéticos</p><div id="absence-bars"><p class="smallprint">Carregando indicadores por unidade...</p></div></article><article class="card"><h3>Indicadores por especialidade</h3><p class="sub">Dados agregados dos registros sintéticos</p><div class="table-wrap"><table><thead><tr><th>Especialidade</th><th>Faltas</th><th>Cancelamentos</th><th>Realizadas</th><th>Vagas reaproveitadas</th></tr></thead><tbody id="specialty-rows"></tbody></table></div></article></div><p id="dashboard-status" class="smallprint" role="status">Carregando indicadores...</p><p class="smallprint">Dados fictícios. Não usar para decisões sobre atendimentos reais.</p>
+</section>
+</main>
+<footer class="foot">Protótipo acadêmico · Interface demonstrativa · Conteúdo em linguagem simples · Navegue pelas abas com Tab e pelas opções com as setas do teclado.</footer>
+</div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
+
+

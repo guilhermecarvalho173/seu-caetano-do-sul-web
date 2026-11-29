@@ -11,6 +11,22 @@ function visibleChatText(value) {
     .trim();
 }
 
+function normalizeAction(item) {
+  if (typeof item === "string") {
+    const label = visibleChatText(item);
+    return label ? { label, value: item } : null;
+  }
+  if (!item || typeof item !== "object") return null;
+
+  const labelValue = [item.label, item.title, item.text]
+    .find((value) => typeof value === "string");
+  const actionValue = [item.value, item.payload, item.data]
+    .find((value) => typeof value === "string");
+  const label = visibleChatText(labelValue || actionValue || "");
+  if (!label) return null;
+  return { label, value: actionValue || label };
+}
+
 function activate(tab, focus = false) {
   tabs.forEach((item, index) => {
     const selected = item === tab;
@@ -44,9 +60,8 @@ function bubble(text, who = "assistant", actions = []) {
     const group = document.createElement("div");
     group.className = "chat-actions";
     actions.forEach((item) => {
-      const action = typeof item === "string"
-        ? { label: visibleChatText(item), value: item }
-        : item;
+      const action = normalizeAction(item);
+      if (!action) return;
       const button = document.createElement("button");
       button.className = "chip";
       button.textContent = action.label;

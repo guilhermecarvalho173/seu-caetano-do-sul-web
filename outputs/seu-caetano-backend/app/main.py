@@ -228,7 +228,7 @@ async def assistant_message(payload: AssistantMessage):
             reply=(f"Agendamento fictício {action_word} com sucesso: {result['specialty']}, "
                    f"{result['unit']}, {_format_appointment_datetime(result['appointment_at'])}. "
                    f"Agendamento {appointment_number} salvo somente na base de demonstração."),
-            actions=["Ver meus agendamentos"],
+            actions=[AssistantAction(label="Voltar ao menu anterior", value="[[back]]")],
         )
 
     cancel_action = re.search(r"\[\[cancel\|(\d+)\]\]", raw_text)
@@ -257,7 +257,14 @@ async def assistant_message(payload: AssistantMessage):
             intent="cancel",
             reply=(f"Agendamento {appointment_number} cancelado na base fictícia. "
                    f"A vaga foi liberada.{queue_note} Nenhuma mensagem de WhatsApp foi enviada."),
-            actions=["Ver meus agendamentos", "Ver serviços"],
+            actions=[AssistantAction(label="Voltar ao menu anterior", value="[[back]]")],
+        )
+
+    if _normalize_text(raw_text).strip() == "voltar ao menu anterior":
+        return AssistantReply(
+            intent="services",
+            reply="Voltamos ao menu de serviços. O que você gostaria de consultar?",
+            actions=["Consultas", "Exames"],
         )
 
     type_action = re.search(r"\[\[type\|([a-z0-9-]+)\|(primeira_consulta|retorno|exame)\]\]", raw_text)
@@ -312,6 +319,10 @@ async def assistant_message(payload: AssistantMessage):
         except Exception:
             logger.exception("Falha ao carregar agendamentos fictícios para remarcação")
             raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
+        if "exame" in text:
+            appointments = [row for row in appointments if row.get("tipo_atendimento") == "exame"]
+        elif "consulta" in text:
+            appointments = [row for row in appointments if row.get("tipo_atendimento") != "exame"]
         actions = [
             AssistantAction(
                 label=(f"Remarcar Agendamento {number} — {row['especialidade']} ({row['tipo_atendimento']}), "
@@ -337,6 +348,10 @@ async def assistant_message(payload: AssistantMessage):
         except Exception:
             logger.exception("Falha ao carregar agendamentos fictícios para cancelamento")
             raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
+        if "exame" in text:
+            appointments = [row for row in appointments if row.get("tipo_atendimento") == "exame"]
+        elif "consulta" in text:
+            appointments = [row for row in appointments if row.get("tipo_atendimento") != "exame"]
         actions = [
             AssistantAction(
                 label=(f"Confirmar cancelamento de Agendamento {number} — {row['especialidade']} "
@@ -434,7 +449,7 @@ async def assistant_message(payload: AssistantMessage):
         return AssistantReply(
             intent="services",
             reply="Posso filtrar o catálogo por tipo. Qual grupo você quer consultar?",
-            actions=["Consultas", "Exames", "Reabilitação"],
+            actions=["Consultas", "Exames"],
         )
 
     if any(term in text for term in appointment_lookup_terms):
@@ -469,12 +484,12 @@ async def assistant_message(payload: AssistantMessage):
         return AssistantReply(
             intent="services",
             reply="Para eu filtrar, diga a especialidade ou escolha um grupo de serviços.",
-            actions=["Consultas", "Exames", "Reabilitação"],
+            actions=["Consultas", "Exames"],
         )
     return AssistantReply(
         intent="other",
         reply="Posso ajudar a encontrar serviços ou orientar sobre confirmação, cancelamento e remarcação.",
-        actions=["Ver serviços", "Remarcar", "Cancelar"],
+        actions=["Serviços disponíveis", "Quero remarcar uma consulta", "Preciso cancelar uma consulta"],
     )
 
 
@@ -584,11 +599,10 @@ def _match_service_category(text: str) -> tuple[str, tuple[str, ...]] | None:
     category_terms = {
         "consultas": ("consulta", "consultas", "medico", "medica"),
         "exames": ("exame", "exames", "laboratorio", "imagem"),
-        "reabilitacao": ("reabilitacao", "fisioterapia", "terapia"),
     }
     for category, terms in category_terms.items():
         if any(_normalize_text(term) in text for term in terms):
-            label = {"consultas": "Consultas", "exames": "Exames", "reabilitacao": "Reabilitação"}[category]
+            label = {"consultas": "Consultas", "exames": "Exames"}[category]
             return label, SERVICE_CATEGORIES[category]
     return None
 
@@ -652,7 +666,7 @@ async def _service_unit_reply(
             intent="services",
             reply=(f"Não encontrei vagas fictícias para {service['name']} ({_appointment_type_label(appointment_type)}). "
                    "Tente outra especialidade ou confira se a carga sintética de horários foi executada."),
-            actions=["Consultas", "Exames", "Reabilitação"],
+            actions=["Consultas", "Exames"],
         )
     previous_id = previous_appointment_id or 0
     actions = [
@@ -678,7 +692,7 @@ def _slot_choices_reply(
         return AssistantReply(
             intent="reschedule" if previous_appointment_id else "services",
             reply="Não encontrei horários fictícios livres nessa unidade e tipo de atendimento.",
-            actions=["Consultas", "Exames", "Reabilitação"],
+            actions=["Consultas", "Exames"],
         )
     actions = [
         AssistantAction(

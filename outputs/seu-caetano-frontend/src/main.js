@@ -4,10 +4,24 @@ const tabs = [...document.querySelectorAll('[role="tab"]')];
 const panels = [...document.querySelectorAll('[role="tabpanel"]')];
 const chat = document.getElementById("chat");
 const input = document.getElementById("msg");
+const menuHistory = [];
+const rootMenu = {
+  reply: "Menu principal. Escolha como quer continuar:",
+  actions: [
+    "Serviços disponíveis",
+    "Quero marcar uma consulta",
+    "Quero remarcar uma consulta",
+    "Preciso cancelar uma consulta",
+    "Quero cancelar um exame",
+    "Quero remarcar um exame",
+  ],
+};
+let currentAssistantMenu = rootMenu;
 
 function visibleChatText(value) {
   return String(value)
     .replace(/\s*\[{1,2}(?:ctx|slot|type|cancel|reschedule)\|[^\]]*\]{1,2}/gi, "")
+    .replace(/\s*\[{1,2}back\]{1,2}/gi, "")
     .trim();
 }
 
@@ -65,10 +79,14 @@ function bubble(text, who = "assistant", actions = []) {
   const message = document.createElement("div");
   message.className = `bubble ${who}`;
   message.textContent = visibleChatText(text);
-  if (actions.length) {
+  const menuActions = [...actions];
+  if (who === "assistant" && menuHistory.length && !menuActions.some((item) => normalizeAction(item)?.label === "Voltar ao menu anterior")) {
+    menuActions.push({ label: "Voltar ao menu anterior", value: "[[back]]" });
+  }
+  if (menuActions.length) {
     const group = document.createElement("div");
     group.className = "chat-actions";
-    actions.forEach((item) => {
+    menuActions.forEach((item) => {
       const action = normalizeAction(item);
       if (!action) return;
       const button = document.createElement("button");
@@ -92,8 +110,13 @@ async function requestAssistant(text, displayText = text) {
       method: "POST",
       body: JSON.stringify({ text: cleanText }),
     });
+    const completedMutation = /^\[\[(?:slot|cancel)\|/i.test(cleanText);
+    if (completedMutation) {
+      menuHistory.splice(0, menuHistory.length, rootMenu);
+    }
+    currentAssistantMenu = { reply: result.reply, actions: result.actions || [] };
     bubble(result.reply, "assistant", result.actions || []);
-    if (/^\[\[(?:slot|cancel)\|/i.test(cleanText)) {
+    if (completedMutation) {
       await Promise.all([loadRiskRows(), loadDashboard()]);
     }
   } catch (error) {
@@ -104,14 +127,29 @@ async function requestAssistant(text, displayText = text) {
 }
 
 async function handle(text) {
+  if (text.trim().toLocaleLowerCase("pt-BR") === "voltar ao menu anterior") {
+    await handleAction({ label: "Voltar ao menu anterior", value: "[[back]]" });
+    return;
+  }
+  if (currentAssistantMenu) menuHistory.push(currentAssistantMenu);
   await requestAssistant(text, visibleChatText(text));
 }
 
 async function handleAction(label) {
+  const action = normalizeAction(label);
+  if (action?.value === "[[back]]" || action?.label === "Voltar ao menu anterior") {
+    const previousMenu = menuHistory.pop() || rootMenu;
+    bubble(action.label, "user");
+    currentAssistantMenu = previousMenu;
+    bubble(previousMenu.reply, "assistant", previousMenu.actions);
+    return;
+  }
   if (typeof label === "string") {
+    if (currentAssistantMenu) menuHistory.push(currentAssistantMenu);
     await requestAssistant(label, visibleChatText(label));
     return;
   }
+  if (currentAssistantMenu) menuHistory.push(currentAssistantMenu);
   await requestAssistant(label.value, label.label);
 }
 

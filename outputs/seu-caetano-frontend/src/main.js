@@ -7,7 +7,7 @@ const input = document.getElementById("msg");
 
 function visibleChatText(value) {
   return String(value)
-    .replace(/\s*\[{1,}\s*(?:ctx|slot|type|cancel|reschedule)\|[^\r\n]*?\]{1,}/gi, "")
+    .replace(/\s*\[{1,2}(?:ctx|slot|type|cancel|reschedule)\|[^\]]*\]{1,2}/gi, "")
     .trim();
 }
 
@@ -43,11 +43,14 @@ function bubble(text, who = "assistant", actions = []) {
   if (actions.length) {
     const group = document.createElement("div");
     group.className = "chat-actions";
-    actions.forEach((label) => {
+    actions.forEach((item) => {
+      const action = typeof item === "string"
+        ? { label: visibleChatText(item), value: item }
+        : item;
       const button = document.createElement("button");
       button.className = "chip";
-      button.textContent = visibleChatText(label);
-      button.addEventListener("click", () => handleAction(label));
+      button.textContent = action.label;
+      button.addEventListener("click", () => handleAction(action));
       group.append(button);
     });
     message.append(group);
@@ -56,10 +59,10 @@ function bubble(text, who = "assistant", actions = []) {
   chat.scrollTop = chat.scrollHeight;
 }
 
-async function handle(text) {
+async function requestAssistant(text, displayText = text) {
   const cleanText = text.trim();
   if (!cleanText) return;
-  bubble(cleanText, "user");
+  bubble(displayText, "user");
   try {
     const result = await apiRequest("/api/assistant/message", {
       method: "POST",
@@ -73,8 +76,16 @@ async function handle(text) {
   }
 }
 
+async function handle(text) {
+  await requestAssistant(text, visibleChatText(text));
+}
+
 async function handleAction(label) {
-  await handle(label);
+  if (typeof label === "string") {
+    await requestAssistant(label, visibleChatText(label));
+    return;
+  }
+  await requestAssistant(label.value, label.label);
 }
 
 async function loadServices() {

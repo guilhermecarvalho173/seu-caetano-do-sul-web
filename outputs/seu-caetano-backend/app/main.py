@@ -103,10 +103,14 @@ DEMO_UNITS = (
 class AssistantMessage(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
+class AssistantAction(BaseModel):
+    label: str
+    value: str
+
 class AssistantReply(BaseModel):
     intent: Literal["services", "reschedule", "cancel", "confirm", "other"]
     reply: str
-    actions: list[str] = []
+    actions: list[str | AssistantAction] = []
     demo: bool = True
 
 
@@ -307,9 +311,11 @@ async def assistant_message(payload: AssistantMessage):
             logger.exception("Falha ao carregar agendamentos fictícios para remarcação")
             raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
         actions = [
-            (f"Remarcar Agendamento {number} — {row['especialidade']} ({row['tipo_atendimento']}), {row['unidade_saude']}, "
-             f"{_format_appointment_datetime(row['data_hora_consulta'])} "
-             f"[[reschedule|{row['id']}]]")
+            AssistantAction(
+                label=(f"Remarcar Agendamento {number} — {row['especialidade']} ({row['tipo_atendimento']}), "
+                       f"{row['unidade_saude']}, {_format_appointment_datetime(row['data_hora_consulta'])}"),
+                value=f"[[reschedule|{row['id']}]]",
+            )
             for number, row in enumerate(appointments, start=1)
         ]
         reply = ("Selecione o agendamento fictício que deseja remarcar. Depois você poderá escolher o tipo de atendimento, unidade e horário."
@@ -330,9 +336,12 @@ async def assistant_message(payload: AssistantMessage):
             logger.exception("Falha ao carregar agendamentos fictícios para cancelamento")
             raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
         actions = [
-            (f"Confirmar cancelamento de Agendamento {number} — {row['especialidade']} ({row['tipo_atendimento']}), {row['unidade_saude']}, "
-             f"{_format_appointment_datetime(row['data_hora_consulta'])} "
-             f"[[cancel|{row['id']}]]")
+            AssistantAction(
+                label=(f"Confirmar cancelamento de Agendamento {number} — {row['especialidade']} "
+                       f"({row['tipo_atendimento']}), {row['unidade_saude']}, "
+                       f"{_format_appointment_datetime(row['data_hora_consulta'])}"),
+                value=f"[[cancel|{row['id']}]]",
+            )
             for number, row in enumerate(appointments, start=1)
         ]
         return AssistantReply(
@@ -377,8 +386,14 @@ async def assistant_message(payload: AssistantMessage):
                     reply=(f"Para {selected_service['name']}, você procura uma primeira consulta ou um retorno? "
                            "Depois mostro as unidades e horários fictícios disponíveis."),
                     actions=[
-                        f"Primeira consulta — {selected_service['name']} [[type|{selected_service['id']}|primeira_consulta]]",
-                        f"Retorno — {selected_service['name']} [[type|{selected_service['id']}|retorno]]",
+                        AssistantAction(
+                            label=f"Primeira consulta — {selected_service['name']}",
+                            value=f"[[type|{selected_service['id']}|primeira_consulta]]",
+                        ),
+                        AssistantAction(
+                            label=f"Retorno — {selected_service['name']}",
+                            value=f"[[type|{selected_service['id']}|retorno]]",
+                        ),
                     ],
                 )
             unit = _match_demo_unit(text)
@@ -440,8 +455,7 @@ async def assistant_message(payload: AssistantMessage):
             )
 
         lines = [
-            f"• Agendamento {number}: {_format_appointment_datetime(row['data_hora_consulta'])} — "
-            f"{row['especialidade']}, {row['unidade_saude']} (status: {row['status']})"
+            f"• Agendamento {number}: {_format_appointment_datetime(row['data_hora_consulta'])}"
             for number, row in enumerate(appointments, start=1)
         ]
         return AssistantReply(
@@ -640,7 +654,10 @@ async def _service_unit_reply(
         )
     previous_id = previous_appointment_id or 0
     actions = [
-        (f"{unit} [[ctx|{service_id}|{appointment_type}|{previous_id}]]")
+        AssistantAction(
+            label=unit,
+            value=f"[[ctx|{service_id}|{appointment_type}|{previous_id}]]",
+        )
         for unit in units
     ]
     return AssistantReply(
@@ -662,9 +679,11 @@ def _slot_choices_reply(
             actions=["Consultas", "Exames", "Reabilitação"],
         )
     actions = [
-        (f"{_format_appointment_datetime(row['data_hora_slot'])} — {row['unidade_saude']} "
-         f"· {service['name']} · {_appointment_type_label(appointment_type)} "
-         f"[[slot|{row['id']}|{previous_appointment_id}]]")
+        AssistantAction(
+            label=(f"{_format_appointment_datetime(row['data_hora_slot'])} — {row['unidade_saude']} "
+                   f"· {service['name']} · {_appointment_type_label(appointment_type)}"),
+            value=f"[[slot|{row['id']}|{previous_appointment_id}]]",
+        )
         for row in slots[:8]
     ]
     return AssistantReply(

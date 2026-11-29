@@ -265,10 +265,12 @@ async def assistant_message(payload: AssistantMessage):
         service_id, appointment_type = type_action.groups()
         return await _service_unit_reply(service_id, appointment_type)
 
-    context_action = re.search(r"\[\[ctx\|([a-z0-9-]+)\|(primeira_consulta|retorno|exame)\|(\d+)\]\]", raw_text)
+    context_action = re.search(r"\[\[ctx\|([a-z0-9-]+)\|(primeira_consulta|retorno|exame)\|(\d+)(?:\|([^\]]+))?\]\]", raw_text)
     if context_action:
-        service_id, appointment_type, previous_raw = context_action.groups()
-        unit = _match_demo_unit(text)
+        service_id, appointment_type, previous_raw, selected_unit = context_action.groups()
+        # Button clicks submit the internal action value, not its visible label.
+        # Carry the selected UBS in that value so the next lookup can filter slots.
+        unit = selected_unit or _match_demo_unit(text)
         if unit:
             specialty = SERVICE_DATABASE_NAMES.get(service_id)
             if specialty:
@@ -656,7 +658,7 @@ async def _service_unit_reply(
     actions = [
         AssistantAction(
             label=unit,
-            value=f"[[ctx|{service_id}|{appointment_type}|{previous_id}]]",
+            value=f"[[ctx|{service_id}|{appointment_type}|{previous_id}|{unit}]]",
         )
         for unit in units
     ]

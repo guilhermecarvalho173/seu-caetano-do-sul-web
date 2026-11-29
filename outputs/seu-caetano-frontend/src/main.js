@@ -17,6 +17,24 @@ const rootMenu = {
   ],
 };
 let currentAssistantMenu = rootMenu;
+let requestInFlight = false;
+
+function setChatBusy(busy) {
+  requestInFlight = busy;
+  document.getElementById("send").disabled = busy;
+  document.getElementById("voice").disabled = busy;
+  input.disabled = busy;
+  document.querySelectorAll(".example, .bubble .chip").forEach((button) => {
+    button.disabled = busy;
+  });
+  chat.setAttribute("aria-busy", String(busy));
+}
+
+function hidePreviousMenuActions() {
+  chat.querySelectorAll(".bubble.assistant .message-actions").forEach((group) => {
+    group.hidden = true;
+  });
+}
 
 function visibleChatText(value) {
   return String(value)
@@ -85,13 +103,14 @@ function bubble(text, who = "assistant", actions = [], includeBack = true) {
   }
   if (menuActions.length) {
     const group = document.createElement("div");
-    group.className = "chat-actions";
+    group.className = "chat-actions message-actions";
     menuActions.forEach((item) => {
       const action = normalizeAction(item);
       if (!action) return;
       const button = document.createElement("button");
       button.className = "chip";
       button.textContent = action.label;
+      button.disabled = requestInFlight;
       button.addEventListener("click", () => handleAction(action));
       group.append(button);
     });
@@ -102,8 +121,10 @@ function bubble(text, who = "assistant", actions = [], includeBack = true) {
 }
 
 async function requestAssistant(text, displayText = text) {
+  if (requestInFlight) return;
   const cleanText = text.trim();
   if (!cleanText) return;
+  setChatBusy(true);
   bubble(displayText, "user");
   try {
     const result = await apiRequest("/api/assistant/message", {
@@ -125,6 +146,8 @@ async function requestAssistant(text, displayText = text) {
     const message = error instanceof Error ? error.message : String(error);
     bubble(`Não consegui concluir a solicitação: ${message}`);
     console.error(error);
+  } finally {
+    setChatBusy(false);
   }
 }
 
@@ -133,19 +156,24 @@ async function handle(text) {
     await handleAction({ label: "Voltar ao menu anterior", value: "[[back]]" });
     return;
   }
+  if (requestInFlight) return;
+  hidePreviousMenuActions();
   if (currentAssistantMenu) menuHistory.push(currentAssistantMenu);
   await requestAssistant(text, visibleChatText(text));
 }
 
 async function handleAction(label) {
+  if (requestInFlight) return;
   const action = normalizeAction(label);
   if (action?.value === "[[back]]" || action?.label === "Voltar ao menu anterior") {
+    hidePreviousMenuActions();
     const previousMenu = menuHistory.pop() || rootMenu;
     bubble(action.label, "user");
     currentAssistantMenu = previousMenu;
     bubble(previousMenu.reply, "assistant", previousMenu.actions);
     return;
   }
+  hidePreviousMenuActions();
   if (typeof label === "string") {
     if (currentAssistantMenu) menuHistory.push(currentAssistantMenu);
     await requestAssistant(label, visibleChatText(label));

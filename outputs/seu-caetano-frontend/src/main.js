@@ -5,6 +5,12 @@ const panels = [...document.querySelectorAll('[role="tabpanel"]')];
 const chat = document.getElementById("chat");
 const input = document.getElementById("msg");
 const menuHistory = [];
+let sessionNumber = 1;
+let activeSession = document.createElement("div");
+activeSession.className = "chat-session";
+activeSession.dataset.session = String(sessionNumber);
+for (const initialMessage of [...chat.children]) activeSession.append(initialMessage);
+chat.append(activeSession);
 const rootMenu = {
   reply: "Menu principal. Escolha como quer continuar:",
   actions: [
@@ -30,10 +36,13 @@ function setChatBusy(busy) {
   chat.setAttribute("aria-busy", String(busy));
 }
 
-function hidePreviousMenuActions() {
-  chat.querySelectorAll(".bubble.assistant .message-actions").forEach((group) => {
-    group.hidden = true;
-  });
+function beginChatSession() {
+  activeSession.hidden = true;
+  sessionNumber += 1;
+  activeSession = document.createElement("div");
+  activeSession.className = "chat-session";
+  activeSession.dataset.session = String(sessionNumber);
+  chat.append(activeSession);
 }
 
 function visibleChatText(value) {
@@ -116,7 +125,7 @@ function bubble(text, who = "assistant", actions = [], includeBack = true) {
     });
     message.append(group);
   }
-  chat.append(message);
+  activeSession.append(message);
   chat.scrollTop = chat.scrollHeight;
 }
 
@@ -157,8 +166,8 @@ async function handle(text) {
     return;
   }
   if (requestInFlight) return;
-  hidePreviousMenuActions();
   if (currentAssistantMenu) menuHistory.push(currentAssistantMenu);
+  beginChatSession();
   await requestAssistant(text, visibleChatText(text));
 }
 
@@ -166,14 +175,14 @@ async function handleAction(label) {
   if (requestInFlight) return;
   const action = normalizeAction(label);
   if (action?.value === "[[back]]" || action?.label === "Voltar ao menu anterior") {
-    hidePreviousMenuActions();
+    beginChatSession();
     const previousMenu = menuHistory.pop() || rootMenu;
     bubble(action.label, "user");
     currentAssistantMenu = previousMenu;
     bubble(previousMenu.reply, "assistant", previousMenu.actions);
     return;
   }
-  hidePreviousMenuActions();
+  beginChatSession();
   if (typeof label === "string") {
     if (currentAssistantMenu) menuHistory.push(currentAssistantMenu);
     await requestAssistant(label, visibleChatText(label));

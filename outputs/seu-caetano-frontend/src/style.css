@@ -5,3 +5,5 @@
 .six{grid-template-columns:repeat(3,1fr)}.tag.cancelled{background:var(--redbg);color:var(--red)}.bar-detail{display:block;color:var(--muted);font-size:11px;margin-top:4px}@media(max-width:820px){.six{grid-template-columns:repeat(2,1fr)}}@media(max-width:520px){.six{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi .num{font-size:25px}}
 
 button:disabled{opacity:.55;cursor:wait}
+
+.chat-session{display:flex;flex-direction:column;gap:12px}.chat-session[hidden],.message-actions[hidden]{display:none!important}

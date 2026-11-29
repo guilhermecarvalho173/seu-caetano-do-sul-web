@@ -68,19 +68,7 @@ async function handle(text) {
 }
 
 async function handleAction(label) {
-  const action = label.toLocaleLowerCase("pt-BR");
-  if (action.includes("serviço") || action.includes("servico")) {
-    try {
-      const { items } = await apiRequest("/api/services");
-      const names = items.map((service) => service.name).join(", ");
-      bubble(`Serviços de demonstração: ${names}. A disponibilidade real depende de integração com uma fonte oficial.`);
-    } catch (error) {
-      bubble("Não consegui carregar os serviços da API. Confira se o backend está ativo.");
-      console.error(error);
-    }
-  } else {
-    await handle(label);
-  }
+  await handle(label);
 }
 
 async function loadServices() {

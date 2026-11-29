@@ -53,6 +53,29 @@ SERVICES = [
     {"id": "eletrocardiograma", "name": "Eletrocardiograma", "description": "Exame para registrar a atividade elétrica do coração."},
 ]
 
+SERVICE_ALIASES = {
+    "clinica-geral": ("clinica geral", "clinico geral", "clinica", "clínico"),
+    "pediatria": ("pediatria", "pediatra", "pediatrico", "crianca", "infantil"),
+    "ginecologia": ("ginecologia", "ginecologista", "gineco"),
+    "cardiologia": ("cardiologia", "cardiologista", "cardio", "coracao"),
+    "ortopedia": ("ortopedia", "ortopedista", "osso", "articulacao"),
+    "oftalmologia": ("oftalmologia", "oftalmologista", "oculista", "vista", "visao"),
+    "dermatologia": ("dermatologia", "dermatologista", "dermato", "pele"),
+    "odontologia": ("odontologia", "dentista", "dente", "saude bucal"),
+    "fisioterapia": ("fisioterapia", "fisioterapeuta", "reabilitacao", "fisioterapico"),
+    "laboratorio": ("laboratorio", "exame de sangue", "coleta", "analise clinica"),
+    "ultrassonografia": ("ultrassonografia", "ultrassom", "ecografia"),
+    "radiologia": ("radiologia", "raio x", "raio-x", "radiografia"),
+    "mamografia": ("mamografia", "mamograma"),
+    "eletrocardiograma": ("eletrocardiograma", "ecg", "eletrocardiografia"),
+}
+
+SERVICE_CATEGORIES = {
+    "consultas": ("clinica-geral", "pediatria", "ginecologia", "cardiologia", "ortopedia", "oftalmologia", "dermatologia", "odontologia"),
+    "reabilitacao": ("fisioterapia",),
+    "exames": ("laboratorio", "ultrassonografia", "radiologia", "mamografia", "eletrocardiograma"),
+}
+
 class AssistantMessage(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
@@ -183,12 +206,68 @@ async def assistant_message(payload: AssistantMessage):
             reply="Posso ajudar com a confirmação. Esta demonstração não consulta nem altera agendamentos reais.",
             actions=["Simular confirmação"],
         )
+
     appointment_lookup_terms = (
         "agendamento", "minha agenda", "meus horarios", "meu horario",
         "proxima consulta", "proximas consultas", "minha consulta marcada",
         "minhas consultas marcadas", "consulta marcada", "consultas marcadas",
         "meu atendimento", "meus atendimentos",
     )
+    is_appointment_lookup = any(term in text for term in appointment_lookup_terms)
+
+    selected_service = _match_service(text)
+    if selected_service and not is_appointment_lookup:
+        if any(term in text for term in ("marcar", "agendar", "vaga", "horario", "disponibilidade", "consulta")):
+            try:
+                slots = await asyncio.to_thread(_get_demo_service_slots, selected_service["name"])
+            except Exception:
+                logger.exception("Falha ao consultar horários fictícios da especialidade %s", selected_service["name"])
+                raise HTTPException(
+                    status_code=503,
+                    detail="Não foi possível consultar os horários fictícios. Verifique a tabela grade_horarios_livres no Supabase.",
+                ) from None
+            if not slots:
+                return AssistantReply(
+                    intent="services",
+                    reply=(f"Encontrei {selected_service['name']}, mas não há horários fictícios livres para ela na base agora. "
+                           "Você pode escolher outra especialidade ou unidade. Nenhum agendamento foi criado."),
+                    actions=["Consultas", "Exames", "Reabilitação"],
+                )
+            options = [
+                f"Escolher { _format_appointment_datetime(row['data_hora_slot']) } — {row['unidade_saude']}"
+                for row in slots
+            ]
+            return AssistantReply(
+                intent="services",
+                reply=(f"Horários fictícios encontrados para {selected_service['name']}. Escolha uma opção para simular a seleção; "
+                       "isso não reserva nem cria um agendamento real:"),
+                actions=options,
+            )
+        return AssistantReply(
+            intent="services",
+            reply=(f"{selected_service['name']}: {selected_service['description']} "
+                   "Posso mostrar horários fictícios para esta especialidade."),
+            actions=[f"Ver horários: {selected_service['name']}"],
+        )
+
+    selected_category = _match_service_category(text)
+    if selected_category and not is_appointment_lookup:
+        category_label, service_ids = selected_category
+        category_services = [service for service in SERVICES if service["id"] in service_ids]
+        names = ", ".join(service["name"] for service in category_services)
+        return AssistantReply(
+            intent="services",
+            reply=f"Na categoria {category_label}, a demonstração inclui: {names}. Qual serviço você procura?",
+            actions=[service["name"] for service in category_services],
+        )
+
+    if not is_appointment_lookup and any(term in text for term in ("ver servico", "quais servicos", "servicos disponiveis", "especialidades disponiveis", "listar servicos")):
+        return AssistantReply(
+            intent="services",
+            reply="Posso filtrar o catálogo por tipo. Qual grupo você quer consultar?",
+            actions=["Consultas", "Exames", "Reabilitação"],
+        )
+
     if any(term in text for term in appointment_lookup_terms):
         try:
             appointments = await asyncio.to_thread(
@@ -219,11 +298,10 @@ async def assistant_message(payload: AssistantMessage):
             actions=[],
         )
     if any(word in text for word in ("servico", "servicos", "especialidade", "ubs", "unidade de saude", "exame", "agendar", "consulta")):
-        catalog = "\n".join(f"• {item['name']}: {item['description']}" for item in SERVICES)
         return AssistantReply(
             intent="services",
-            reply=f"Serviços de demonstração disponíveis:\n{catalog}\n\nA disponibilidade real depende de integração com uma fonte oficial.",
-            actions=["Ver serviços"],
+            reply="Para eu filtrar, diga a especialidade ou escolha um grupo de serviços.",
+            actions=["Consultas", "Exames", "Reabilitação"],
         )
     return AssistantReply(
         intent="other",
@@ -309,6 +387,47 @@ def _load_demo_waitlist() -> list[dict]:
 def _normalize_text(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value.casefold())
     return "".join(char for char in normalized if not unicodedata.combining(char))
+
+
+def _match_service(text: str) -> dict | None:
+    """Match common citizen wording to one catalog service."""
+    for service in SERVICES:
+        aliases = SERVICE_ALIASES.get(service["id"], (service["name"],))
+        if any(_normalize_text(alias) in text for alias in sorted(aliases, key=len, reverse=True)):
+            return service
+    return None
+
+
+def _match_service_category(text: str) -> tuple[str, tuple[str, ...]] | None:
+    category_terms = {
+        "consultas": ("consulta", "consultas", "medico", "medica"),
+        "exames": ("exame", "exames", "laboratorio", "imagem"),
+        "reabilitacao": ("reabilitacao", "fisioterapia", "terapia"),
+    }
+    for category, terms in category_terms.items():
+        if any(_normalize_text(term) in text for term in terms):
+            label = {"consultas": "Consultas", "exames": "Exames", "reabilitacao": "Reabilitação"}[category]
+            return label, SERVICE_CATEGORIES[category]
+    return None
+
+
+def _get_demo_service_slots(specialty: str) -> list[dict]:
+    """Return upcoming slots from synthetic UBS rows only; never reserve them."""
+    client = get_supabase_client()
+    now = datetime.now(timezone.utc)
+    response = (
+        client.table("grade_horarios_livres")
+        .select("unidade_saude,especialidade,data_hora_slot,origem_vaga")
+        .eq("especialidade", specialty)
+        .eq("disponivel", True)
+        .like("unidade_saude", "TESTE - UBS %")
+        .gte("data_hora_slot", now.isoformat())
+        .lte("data_hora_slot", (now + timedelta(days=90)).isoformat())
+        .order("data_hora_slot")
+        .limit(3)
+        .execute()
+    )
+    return _normalize_supabase_rows(response.data, "grade_horarios_livres")
 
 
 def _demo_reschedule_options() -> list[str]:

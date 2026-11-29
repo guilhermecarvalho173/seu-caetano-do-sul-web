@@ -489,7 +489,14 @@ async def assistant_message(payload: AssistantMessage):
     return AssistantReply(
         intent="other",
         reply="Posso ajudar a encontrar serviços ou orientar sobre confirmação, cancelamento e remarcação.",
-        actions=["Serviços disponíveis", "Quero remarcar uma consulta", "Preciso cancelar uma consulta"],
+        actions=[
+            "Serviços disponíveis",
+            "Quero marcar uma consulta",
+            "Preciso remarcar uma consulta",
+            "Quero cancelar uma consulta",
+            "Quero cancelar um exame",
+            "Preciso remarcar um exame",
+        ],
     )
 
 

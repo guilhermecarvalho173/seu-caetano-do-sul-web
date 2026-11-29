@@ -10,10 +10,10 @@ const rootMenu = {
   actions: [
     "Serviços disponíveis",
     "Quero marcar uma consulta",
-    "Quero remarcar uma consulta",
-    "Preciso cancelar uma consulta",
+    "Preciso remarcar uma consulta",
+    "Quero cancelar uma consulta",
     "Quero cancelar um exame",
-    "Quero remarcar um exame",
+    "Preciso remarcar um exame",
   ],
 };
 let currentAssistantMenu = rootMenu;
@@ -75,12 +75,12 @@ tabs.forEach((tab, index) => {
   });
 });
 
-function bubble(text, who = "assistant", actions = []) {
+function bubble(text, who = "assistant", actions = [], includeBack = true) {
   const message = document.createElement("div");
   message.className = `bubble ${who}`;
   message.textContent = visibleChatText(text);
   const menuActions = [...actions];
-  if (who === "assistant" && menuHistory.length && !menuActions.some((item) => normalizeAction(item)?.label === "Voltar ao menu anterior")) {
+  if (includeBack && who === "assistant" && menuHistory.length && !menuActions.some((item) => normalizeAction(item)?.label === "Voltar ao menu anterior")) {
     menuActions.push({ label: "Voltar ao menu anterior", value: "[[back]]" });
   }
   if (menuActions.length) {
@@ -115,7 +115,9 @@ async function requestAssistant(text, displayText = text) {
       menuHistory.splice(0, menuHistory.length, rootMenu);
     }
     currentAssistantMenu = { reply: result.reply, actions: result.actions || [] };
-    bubble(result.reply, "assistant", result.actions || []);
+    const normalizedRequest = cleanText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+    const isServicesMenu = normalizedRequest === "servicos disponiveis";
+    bubble(result.reply, "assistant", result.actions || [], !isServicesMenu);
     if (completedMutation) {
       await Promise.all([loadRiskRows(), loadDashboard()]);
     }

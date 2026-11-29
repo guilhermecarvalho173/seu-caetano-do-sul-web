@@ -39,7 +39,14 @@ function activate(tab, focus = false) {
 }
 
 tabs.forEach((tab, index) => {
-  tab.addEventListener("click", () => activate(tab));
+  const refreshPanel = () => {
+    if (tab.id === "tab-risco") void loadRiskRows();
+    if (tab.id === "tab-gestao") void loadDashboard();
+  };
+  tab.addEventListener("click", () => {
+    activate(tab);
+    refreshPanel();
+  });
   tab.addEventListener("keydown", (event) => {
     let next = index;
     if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
@@ -49,6 +56,8 @@ tabs.forEach((tab, index) => {
     else return;
     event.preventDefault();
     activate(tabs[next], true);
+    if (tabs[next].id === "tab-risco") void loadRiskRows();
+    if (tabs[next].id === "tab-gestao") void loadDashboard();
   });
 });
 
@@ -84,6 +93,9 @@ async function requestAssistant(text, displayText = text) {
       body: JSON.stringify({ text: cleanText }),
     });
     bubble(result.reply, "assistant", result.actions || []);
+    if (/^\[\[(?:slot|cancel)\|/i.test(cleanText)) {
+      await Promise.all([loadRiskRows(), loadDashboard()]);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     bubble(`Não consegui concluir a solicitação: ${message}`);
@@ -139,26 +151,31 @@ async function loadRiskRows() {
     const { items } = await apiRequest("/api/no-show/demo");
     body.replaceChildren(...items.map((item) => {
       const row = document.createElement("tr");
-      const riskClass = item.risk_band === "elevada" ? "high" : item.risk_band === "moderada" ? "med" : item.risk_band === "baixa" ? "low" : "pending";
-      const suggestion = item.risk_band === "elevada" ? "Priorizar lembrete (demo)" : item.risk_band === "moderada" ? "Lembrete simples (demo)" : item.risk_band === "baixa" ? "Sem prioridade adicional" : "Aguardando classificação";
-      const values = [item.appointment_code, `${item.unit} · ${item.specialty}`, `${item.days_before} dia${item.days_before === 1 ? "" : "s"}`];
+      const riskClass = item.status === "cancelado" ? "cancelled" : item.risk_band === "elevada" ? "high" : item.risk_band === "moderada" ? "med" : item.risk_band === "baixa" ? "low" : "pending";
+      const suggestion = item.status === "cancelado" ? "Cancelado · sem lembrete" : item.risk_band === "elevada" ? "Priorizar lembrete (demo)" : item.risk_band === "moderada" ? "Lembrete simples (demo)" : item.risk_band === "baixa" ? "Sem prioridade adicional" : "Aguardando classificação";
+      const typeLabels = { primeira_consulta: "Primeira consulta", retorno: "Retorno", exame: "Exame" };
+      const values = [item.appointment_code, `${item.unit} · ${item.specialty}`, typeLabels[item.appointment_type] || item.appointment_type || "—", item.appointment_at || "—"];
       values.forEach((value) => {
         const cell = document.createElement("td");
         cell.textContent = value;
         row.append(cell);
       });
-      const riskCell = document.createElement("td");
-      const badge = document.createElement("span");
-      badge.className = `tag ${riskClass}`;
-      badge.textContent = item.risk_band[0].toLocaleUpperCase("pt-BR") + item.risk_band.slice(1);
-      riskCell.append(badge);
-      row.append(riskCell);
+      const badgeCell = (text, className) => {
+        const cell = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = `tag ${className}`;
+        badge.textContent = text;
+        cell.append(badge);
+        return cell;
+      };
+      row.append(badgeCell(item.status_label || "Marcado", item.status === "cancelado" ? "cancelled" : "pending"));
+      row.append(badgeCell(item.priority_label || "A classificar", riskClass));
       const actionCell = document.createElement("td");
       actionCell.textContent = suggestion;
       row.append(actionCell);
       return row;
     }));
-    status.textContent = `${items.length} agendamentos sintéticos carregados do Supabase. Faixas apenas demonstrativas.`;
+    status.textContent = `${items.length} agendamentos sintéticos ativos ou cancelados. Prioridade ordenada por risco demonstrativo; cancelados ficam ao final.`;
   } catch (error) {
     status.textContent = "Não foi possível carregar a demonstração de risco. Verifique o backend.";
     console.error(error);
@@ -174,6 +191,8 @@ async function loadDashboard() {
     kpis[1].textContent = summary.indicators.confirmations.toLocaleString("pt-BR");
     kpis[2].textContent = summary.indicators.cancellations.toLocaleString("pt-BR");
     kpis[3].textContent = summary.indicators.reused_slots.toLocaleString("pt-BR");
+    kpis[4].textContent = `${summary.indicators.attendance_percent}%`;
+    kpis[5].textContent = summary.indicators.absences.toLocaleString("pt-BR");
     const deltas = document.querySelectorAll("#view-gestao .kpi .delta");
     deltas[0].textContent = summary.period.label;
     deltas[1].textContent = summary.indicators.appointments
@@ -181,6 +200,8 @@ async function loadDashboard() {
       : "Sem agendamentos na janela";
     deltas[2].textContent = "Registros sintéticos";
     deltas[3].textContent = "Fila de espera sintética";
+    deltas[4].textContent = `${summary.indicators.attended} consultas realizadas`;
+    deltas[5].textContent = `${summary.indicators.absence_percent}% dos resultados`;
 
     const bars = document.getElementById("absence-bars");
     bars.replaceChildren(...summary.absence_by_unit.map((unit) => {
@@ -191,15 +212,20 @@ async function loadDashboard() {
       const track = document.createElement("div");
       track.className = "track";
       track.setAttribute("role", "img");
-      track.setAttribute("aria-label", `${unit.unit}: ${unit.rate_percent}% de faltas`);
+      track.setAttribute("aria-label", `${unit.unit}: ${unit.attendance_percent}% de comparecimento e ${unit.rate_percent}% de faltas`);
       const fill = document.createElement("div");
       fill.className = "fill";
-      fill.style.width = `${Math.max(0, Math.min(100, unit.rate_percent))}%`;
+      fill.style.width = `${Math.max(0, Math.min(100, unit.attendance_percent))}%`;
       track.append(fill);
       const metric = document.createElement("span");
       metric.className = "metric";
-      metric.textContent = `${unit.rate_percent}%`;
-      row.append(name, track, metric);
+      metric.textContent = `${unit.attendance_percent}%`;
+      const detail = document.createElement("small");
+      detail.className = "bar-detail";
+      detail.textContent = `Faltas ${unit.rate_percent}% · ${unit.absences} falta(s) / ${unit.attended} realizada(s)`;
+      const content = document.createElement("div");
+      content.append(track, detail);
+      row.append(name, content, metric);
       return row;
     }));
     if (!summary.absence_by_unit.length) {
@@ -211,7 +237,7 @@ async function loadDashboard() {
     const specialtyRows = document.getElementById("specialty-rows");
     const specialtyEntries = summary.by_specialty.map((item) => {
       const row = document.createElement("tr");
-      [item.specialty, `${item.absence_percent}%`, `${item.cancellation_percent}%`, String(item.completed), String(item.reused_slots)].forEach((value) => {
+      [item.specialty, `${item.attendance_percent}% (${item.completed})`, `${item.absence_percent}% (${item.absences})`, `${item.cancellation_percent}% (${item.cancellations})`, String(item.scheduled), String(item.reused_slots)].forEach((value) => {
         const cell = document.createElement("td");
         cell.textContent = value;
         row.append(cell);
@@ -222,7 +248,7 @@ async function loadDashboard() {
     if (!specialtyEntries.length) {
       const row = document.createElement("tr");
       const cell = document.createElement("td");
-      cell.colSpan = 5;
+      cell.colSpan = 6;
       cell.textContent = "Nenhum agendamento sintético encontrado nesta janela.";
       row.append(cell);
       specialtyRows.append(row);
@@ -271,6 +297,4 @@ document.getElementById("voice").addEventListener("click", () => {
 });
 
 void loadServices();
-void loadRiskRows();
-void loadDashboard();
 

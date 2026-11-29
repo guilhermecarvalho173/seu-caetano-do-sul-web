@@ -813,19 +813,23 @@ def dashboard_summary():
         ) from None
 
     completed_statuses = {"realizado", "falta"}
+    scheduled_statuses = {"pendente", "aguardando_resposta", "confirmado"}
     by_unit: dict[str, dict[str, int]] = {}
     by_specialty: dict[str, dict[str, int]] = {}
     reused_by_specialty: dict[str, int] = {}
     for row in rows:
         unit_stats = by_unit.setdefault(row["unidade_saude"], {"realizado": 0, "falta": 0})
         specialty_stats = by_specialty.setdefault(
-            row["especialidade"], {"realizado": 0, "falta": 0, "cancelado": 0, "total": 0}
+            row["especialidade"],
+            {"realizado": 0, "falta": 0, "cancelado": 0, "agendado": 0, "total": 0},
         )
         specialty_stats["total"] += 1
         status = row.get("status")
         if status in completed_statuses:
             unit_stats[status] += 1
             specialty_stats[status] += 1
+        if status in scheduled_statuses:
+            specialty_stats["agendado"] += 1
         if status == "cancelado":
             specialty_stats["cancelado"] += 1
 
@@ -837,31 +841,50 @@ def dashboard_summary():
     absence_by_unit = []
     for unit, counts in sorted(by_unit.items()):
         outcomes = counts["realizado"] + counts["falta"]
-        if outcomes:
-            absence_by_unit.append({
-                "unit": unit,
-                "rate_percent": round(counts["falta"] / outcomes * 100, 1),
-            })
+        absence_by_unit.append({
+            "unit": unit,
+            "rate_percent": round(counts["falta"] / outcomes * 100, 1) if outcomes else 0,
+            "attendance_percent": round(counts["realizado"] / outcomes * 100, 1) if outcomes else 0,
+            "attended": counts["realizado"],
+            "absences": counts["falta"],
+        })
 
     by_specialty_rows = []
     for specialty in sorted(set(by_specialty) | set(reused_by_specialty)):
-        counts = by_specialty.get(specialty, {"realizado": 0, "falta": 0, "cancelado": 0, "total": 0})
+        counts = by_specialty.get(
+            specialty,
+            {"realizado": 0, "falta": 0, "cancelado": 0, "agendado": 0, "total": 0},
+        )
         outcomes = counts["realizado"] + counts["falta"]
         by_specialty_rows.append({
             "specialty": specialty,
             "absence_percent": round(counts["falta"] / outcomes * 100, 1) if outcomes else 0,
+            "attendance_percent": round(counts["realizado"] / outcomes * 100, 1) if outcomes else 0,
             "cancellation_percent": round(counts["cancelado"] / counts["total"] * 100, 1) if counts["total"] else 0,
             "completed": counts["realizado"],
+            "absences": counts["falta"],
+            "cancellations": counts["cancelado"],
+            "scheduled": counts["agendado"],
             "reused_slots": reused_by_specialty.get(specialty, 0),
         })
+
+    total_outcomes = sum(row.get("status") in completed_statuses for row in rows)
+    attended = sum(row.get("status") == "realizado" for row in rows)
+    absences = sum(row.get("status") == "falta" for row in rows)
+    cancellations = sum(row.get("status") == "cancelado" for row in rows)
 
     return {
         "period": {"label": "12 meses anteriores e próximos 30 dias"},
         "indicators": {
             "appointments": len(rows),
+            "scheduled": sum(1 for row in rows if row.get("status") in scheduled_statuses),
             "confirmations": sum(1 for row in rows if row.get("status") == "confirmado"),
-            "cancellations": sum(1 for row in rows if row.get("status") == "cancelado"),
+            "cancellations": cancellations,
             "reused_slots": sum(1 for row in queue_rows if row.get("status_fila") == "realocado"),
+            "attended": attended,
+            "absences": absences,
+            "attendance_percent": round(attended / total_outcomes * 100, 1) if total_outcomes else 0,
+            "absence_percent": round(absences / total_outcomes * 100, 1) if total_outcomes else 0,
         },
         "absence_by_unit": absence_by_unit,
         "by_specialty": by_specialty_rows,
@@ -881,8 +904,14 @@ def demo_no_show_scores():
             detail="Não foi possível carregar os registros fictícios de risco do Supabase.",
         ) from None
 
-    excluded_statuses = {"cancelado", "remarcado", "realizado", "falta"}
+    excluded_statuses = {"remarcado", "realizado", "falta"}
     risk_labels = {"alto": "elevada", "medio": "moderada", "médio": "moderada", "baixo": "baixa"}
+    status_labels = {
+        "pendente": "Marcado · pendente",
+        "aguardando_resposta": "Aguardando resposta",
+        "confirmado": "Confirmado",
+        "cancelado": "Cancelado",
+    }
     items = []
     for row in rows:
         status = row.get("status")
@@ -893,7 +922,9 @@ def demo_no_show_scores():
         if not band and score is not None:
             numeric_score = float(score)
             band = "elevada" if numeric_score >= 0.7 else "moderada" if numeric_score >= 0.4 else "baixa"
-        if not band:
+        if status == "cancelado":
+            band = "não aplicável"
+        elif not band:
             band = "pendente"
         appointment_date = _parse_datetime(row["data_hora_consulta"]).astimezone(timezone(timedelta(hours=-3))).date()
         today = now.astimezone(timezone(timedelta(hours=-3))).date()
@@ -901,13 +932,25 @@ def demo_no_show_scores():
             "appointment_code": "",
             "unit": row["unidade_saude"],
             "specialty": row["especialidade"],
+            "appointment_type": row["tipo_atendimento"],
+            "appointment_at": _format_appointment_datetime(row["data_hora_consulta"]),
             "days_before": max(0, (appointment_date - today).days),
             "risk_band": band,
+            "status": status or "pendente",
+            "status_label": status_labels.get(status, "Marcado · pendente"),
             "demo": True,
         })
-    items.sort(key=lambda item: (item["risk_band"] != "elevada", item["days_before"]))
+    priority_order = {"elevada": 0, "moderada": 1, "baixa": 2, "pendente": 3, "não aplicável": 4}
+    items.sort(key=lambda item: (item["status"] == "cancelado", priority_order.get(item["risk_band"], 5), item["days_before"]))
     for number, item in enumerate(items, start=1):
         item["appointment_code"] = f"Agendamento {number}"
+        item["priority_label"] = {
+            "elevada": "Alta",
+            "moderada": "Média",
+            "baixa": "Baixa",
+            "pendente": "A classificar",
+            "não aplicável": "Sem prioridade",
+        }.get(item["risk_band"], "A classificar")
     return {
         "items": items[:100],
         "demo": True,

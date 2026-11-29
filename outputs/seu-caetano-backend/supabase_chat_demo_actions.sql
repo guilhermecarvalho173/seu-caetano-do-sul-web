@@ -1,11 +1,13 @@
--- Migração do chat demonstrativo: segmentação por tipo e mutações transacionais.
--- Execute no Supabase SQL Editor. Só permite pacientes TESTE-SCS-001..100 e
--- vagas das unidades TESTE - UBS; não altera pacientes/agendamentos reais.
+-- Migração do chat demonstrativo: unidades limpas, segmentação por tipo e mutações transacionais.
+-- Execute no Supabase SQL Editor. Dados sintéticos são marcados com is_demo;
+-- RPCs só permitem pacientes TESTE-SCS-001..100 e vagas is_demo=true.
 
 begin;
 
 alter table public.grade_horarios_livres
     add column if not exists tipo_atendimento varchar(20);
+alter table public.grade_horarios_livres
+    add column if not exists is_demo boolean not null default false;
 
 do $$
 begin
@@ -21,6 +23,34 @@ begin
     end if;
 end $$;
 
+-- Marca e renomeia apenas as unidades sintéticas antigas com prefixo TESTE.
+update public.grade_horarios_livres
+set is_demo = true,
+    unidade_saude = regexp_replace(unidade_saude, '^TESTE - ', '')
+where unidade_saude like 'TESTE - UBS %';
+
+update public.agendamentos a
+set unidade_saude = regexp_replace(a.unidade_saude, '^TESTE - ', '')
+from public.pacientes p
+where p.id = a.paciente_id
+  and p.codigo_sintetico ~ '^TESTE-SCS-[0-9]{3}$'
+  and substring(p.codigo_sintetico from 11)::integer between 1 and 100
+  and a.unidade_saude like 'TESTE - UBS %';
+
+update public.fila_espera f
+set unidade_saude = regexp_replace(f.unidade_saude, '^TESTE - ', '')
+from public.pacientes p
+where p.id = f.paciente_id
+  and p.codigo_sintetico ~ '^TESTE-SCS-[0-9]{3}$'
+  and substring(p.codigo_sintetico from 11)::integer between 1 and 100
+  and f.unidade_saude like 'TESTE - UBS %';
+
+update public.logs_eventos
+set unidade_saude = regexp_replace(unidade_saude, '^TESTE - ', '')
+where codigo_sintetico_paciente ~ '^TESTE-SCS-[0-9]{3}$'
+  and substring(codigo_sintetico_paciente from 11)::integer between 1 and 100
+  and unidade_saude like 'TESTE - UBS %';
+
 -- Classifica horários sintéticos antigos. Horários reais permanecem intocados.
 update public.grade_horarios_livres
 set tipo_atendimento = case
@@ -28,7 +58,7 @@ set tipo_atendimento = case
     else 'primeira_consulta'
 end
 where tipo_atendimento is null
-  and unidade_saude like 'TESTE - UBS %';
+  and is_demo is true;
 
 create or replace function public.demo_book_slot(
     p_patient_code text,
@@ -63,7 +93,7 @@ begin
     select * into v_slot
     from public.grade_horarios_livres
     where id = p_slot_id
-      and unidade_saude like 'TESTE - UBS %'
+      and is_demo is true
       and tipo_atendimento in ('primeira_consulta', 'retorno', 'exame')
       and disponivel is true
       and data_hora_slot > now()
@@ -109,11 +139,11 @@ begin
         if not found then
             insert into public.grade_horarios_livres
                 (unidade_saude, especialidade, tipo_atendimento,
-                 data_hora_slot, disponivel, origem_vaga)
+                 data_hora_slot, disponivel, origem_vaga, is_demo)
             values
                 (v_previous.unidade_saude, v_previous.especialidade,
                  v_previous.tipo_atendimento, v_previous.data_hora_consulta,
-                 true, 'liberada_cancelamento');
+                 true, 'liberada_cancelamento', true);
         end if;
 
         with next_waiter as (
@@ -206,11 +236,11 @@ begin
     if not found then
         insert into public.grade_horarios_livres
             (unidade_saude, especialidade, tipo_atendimento,
-             data_hora_slot, disponivel, origem_vaga)
+             data_hora_slot, disponivel, origem_vaga, is_demo)
         values
             (v_appointment.unidade_saude, v_appointment.especialidade,
              v_appointment.tipo_atendimento, v_appointment.data_hora_consulta,
-             true, 'liberada_cancelamento');
+             true, 'liberada_cancelamento', true);
     end if;
 
     with next_waiter as (

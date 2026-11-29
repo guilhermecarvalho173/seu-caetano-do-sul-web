@@ -9,6 +9,8 @@ begin;
 
 alter table public.grade_horarios_livres
     add column if not exists tipo_atendimento varchar(20);
+alter table public.grade_horarios_livres
+    add column if not exists is_demo boolean not null default false;
 do $$
 begin
     if not exists (
@@ -24,12 +26,17 @@ begin
 end $$;
 
 update public.grade_horarios_livres
+set is_demo = true,
+    unidade_saude = regexp_replace(unidade_saude, '^TESTE - ', '')
+where unidade_saude like 'TESTE - UBS %';
+
+update public.grade_horarios_livres
 set tipo_atendimento = case
     when especialidade like 'Exames - %' then 'exame'
     else 'primeira_consulta'
 end
 where tipo_atendimento is null
-  and unidade_saude like 'TESTE - UBS %';
+  and is_demo is true;
 
 -- 1. Pacientes totalmente fictícios. Os códigos existentes 001-007 são preservados.
 insert into public.pacientes
@@ -55,11 +62,11 @@ where not exists (
 --    próximos horários em D-1 e D-7 para a demonstração visual do lembrete.
 with catalogs as (
     select
-        array['TESTE - UBS Centro', 'TESTE - UBS Fundacao',
-              'TESTE - UBS Nova Gerty', 'TESTE - UBS Barcelona',
-              'TESTE - UBS Prosperidade', 'TESTE - UBS Sao Jose',
-              'TESTE - UBS Santa Paula', 'TESTE - UBS Boa Vista',
-              'TESTE - UBS Olimpico', 'TESTE - UBS Ceramica']::text[] as units,
+        array['UBS Centro', 'UBS Fundacao',
+              'UBS Nova Gerty', 'UBS Barcelona',
+              'UBS Prosperidade', 'UBS Sao Jose',
+              'UBS Santa Paula', 'UBS Boa Vista',
+              'UBS Olimpico', 'UBS Ceramica']::text[] as units,
         array['Clinica geral', 'Pediatria', 'Ginecologia', 'Cardiologia',
               'Ortopedia', 'Oftalmologia', 'Dermatologia', 'Odontologia',
               'Fisioterapia', 'Exames - Laboratorio',
@@ -155,11 +162,11 @@ where not exists (
 --    unidade e especialidade. Algumas vagas representam liberação fictícia.
 with catalogs as (
     select
-        array['TESTE - UBS Centro', 'TESTE - UBS Fundacao',
-              'TESTE - UBS Nova Gerty', 'TESTE - UBS Barcelona',
-              'TESTE - UBS Prosperidade', 'TESTE - UBS Sao Jose',
-              'TESTE - UBS Santa Paula', 'TESTE - UBS Boa Vista',
-              'TESTE - UBS Olimpico', 'TESTE - UBS Ceramica']::text[] as units,
+        array['UBS Centro', 'UBS Fundacao',
+              'UBS Nova Gerty', 'UBS Barcelona',
+              'UBS Prosperidade', 'UBS Sao Jose',
+              'UBS Santa Paula', 'UBS Boa Vista',
+              'UBS Olimpico', 'UBS Ceramica']::text[] as units,
         array['Clinica geral', 'Pediatria', 'Ginecologia', 'Cardiologia',
               'Ortopedia', 'Oftalmologia', 'Dermatologia', 'Odontologia',
               'Fisioterapia', 'Exames - Laboratorio',
@@ -187,14 +194,15 @@ with catalogs as (
     cross join generate_series(0, 2) as g(slot_no)
 )
 insert into public.grade_horarios_livres
-    (unidade_saude, especialidade, tipo_atendimento, data_hora_slot, disponivel, origem_vaga)
-select unidade_saude, especialidade, tipo_atendimento, data_hora_slot, true, origem_vaga
+    (unidade_saude, especialidade, tipo_atendimento, data_hora_slot, disponivel, origem_vaga, is_demo)
+select unidade_saude, especialidade, tipo_atendimento, data_hora_slot, true, origem_vaga, true
 from slots s
 where not exists (
     select 1 from public.grade_horarios_livres h
     where h.unidade_saude = s.unidade_saude
       and h.especialidade = s.especialidade
       and h.tipo_atendimento = s.tipo_atendimento
+      and h.is_demo is true
       and h.data_hora_slot between current_timestamp - interval '30 days'
                                and current_timestamp + interval '30 days'
 );

@@ -5,6 +5,12 @@ const panels = [...document.querySelectorAll('[role="tabpanel"]')];
 const chat = document.getElementById("chat");
 const input = document.getElementById("msg");
 
+function visibleChatText(value) {
+  return String(value)
+    .replace(/\s*\[{1,2}(?:ctx|slot|type|cancel|reschedule)\|[^\]\r\n]*\]{1,2}/gi, "")
+    .trim();
+}
+
 function activate(tab, focus = false) {
   tabs.forEach((item, index) => {
     const selected = item === tab;
@@ -33,14 +39,14 @@ tabs.forEach((tab, index) => {
 function bubble(text, who = "assistant", actions = []) {
   const message = document.createElement("div");
   message.className = `bubble ${who}`;
-  message.textContent = String(text).replace(/\s*\[\[.*?\]\]/g, "").trim();
+  message.textContent = visibleChatText(text);
   if (actions.length) {
     const group = document.createElement("div");
     group.className = "chat-actions";
     actions.forEach((label) => {
       const button = document.createElement("button");
       button.className = "chip";
-      button.textContent = String(label).replace(/\s*\[\[.*?\]\]/g, "").trim();
+      button.textContent = visibleChatText(label);
       button.addEventListener("click", () => handleAction(label));
       group.append(button);
     });

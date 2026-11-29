@@ -95,10 +95,9 @@ SERVICE_DATABASE_NAMES = {
 }
 
 DEMO_UNITS = (
-    "TESTE - UBS Centro", "TESTE - UBS Fundacao", "TESTE - UBS Nova Gerty",
-    "TESTE - UBS Barcelona", "TESTE - UBS Prosperidade", "TESTE - UBS Sao Jose",
-    "TESTE - UBS Santa Paula", "TESTE - UBS Boa Vista", "TESTE - UBS Olimpico",
-    "TESTE - UBS Ceramica",
+    "UBS Centro", "UBS Fundacao", "UBS Nova Gerty", "UBS Barcelona",
+    "UBS Prosperidade", "UBS Sao Jose", "UBS Santa Paula", "UBS Boa Vista",
+    "UBS Olimpico", "UBS Ceramica",
 )
 
 class AssistantMessage(BaseModel):
@@ -215,21 +214,30 @@ async def assistant_message(payload: AssistantMessage):
                 detail="Não foi possível concluir: o horário pode ter sido ocupado ou a migração do chat ainda não foi aplicada.",
             ) from None
         action_word = "remarcado" if previous_id else "criado"
+        appointment_number = await asyncio.to_thread(
+            _demo_appointment_number,
+            N8N_CHAT_TEST_PATIENT_CODE,
+            int(result["appointment_id"]),
+        )
         return AssistantReply(
             intent="reschedule" if previous_id else "services",
             reply=(f"Agendamento fictício {action_word} com sucesso: {result['specialty']}, "
                    f"{result['unit']}, {_format_appointment_datetime(result['appointment_at'])}. "
-                   f"Código AG-{result['appointment_id']}. A alteração foi salva somente na base de demonstração."),
+                   f"Agendamento {appointment_number} salvo somente na base de demonstração."),
             actions=["Ver meus agendamentos"],
         )
 
     cancel_action = re.search(r"\[\[cancel\|(\d+)\]\]", raw_text)
     if cancel_action:
+        appointment_id = int(cancel_action.group(1))
+        appointment_number = await asyncio.to_thread(
+            _demo_appointment_number, N8N_CHAT_TEST_PATIENT_CODE, appointment_id
+        )
         try:
             result = await asyncio.to_thread(
                 _demo_cancel_appointment,
                 N8N_CHAT_TEST_PATIENT_CODE,
-                int(cancel_action.group(1)),
+                appointment_id,
             )
         except Exception:
             logger.exception("Falha ao cancelar agendamento sintético no Supabase")
@@ -243,7 +251,7 @@ async def assistant_message(payload: AssistantMessage):
         )
         return AssistantReply(
             intent="cancel",
-            reply=(f"Agendamento AG-{result['appointment_id']} cancelado na base fictícia. "
+            reply=(f"Agendamento {appointment_number} cancelado na base fictícia. "
                    f"A vaga foi liberada.{queue_note} Nenhuma mensagem de WhatsApp foi enviada."),
             actions=["Ver meus agendamentos", "Ver serviços"],
         )
@@ -299,10 +307,10 @@ async def assistant_message(payload: AssistantMessage):
             logger.exception("Falha ao carregar agendamentos fictícios para remarcação")
             raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
         actions = [
-            (f"Remarcar AG-{row['id']} — {row['especialidade']} ({row['tipo_atendimento']}), {row['unidade_saude']}, "
+            (f"Remarcar Agendamento {number} — {row['especialidade']} ({row['tipo_atendimento']}), {row['unidade_saude']}, "
              f"{_format_appointment_datetime(row['data_hora_consulta'])} "
              f"[[reschedule|{row['id']}]]")
-            for row in appointments
+            for number, row in enumerate(appointments, start=1)
         ]
         reply = ("Selecione o agendamento fictício que deseja remarcar. Depois você poderá escolher o tipo de atendimento, unidade e horário."
                  if actions else "Não encontrei agendamentos futuros disponíveis para remarcação neste perfil fictício.")
@@ -322,10 +330,10 @@ async def assistant_message(payload: AssistantMessage):
             logger.exception("Falha ao carregar agendamentos fictícios para cancelamento")
             raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
         actions = [
-            (f"Confirmar cancelamento AG-{row['id']} — {row['especialidade']} ({row['tipo_atendimento']}), {row['unidade_saude']}, "
+            (f"Confirmar cancelamento de Agendamento {number} — {row['especialidade']} ({row['tipo_atendimento']}), {row['unidade_saude']}, "
              f"{_format_appointment_datetime(row['data_hora_consulta'])} "
              f"[[cancel|{row['id']}]]")
-            for row in appointments
+            for number, row in enumerate(appointments, start=1)
         ]
         return AssistantReply(
             intent="cancel",
@@ -432,9 +440,9 @@ async def assistant_message(payload: AssistantMessage):
             )
 
         lines = [
-            f"• {_format_appointment_datetime(row['data_hora_consulta'])} — "
+            f"• Agendamento {number}: {_format_appointment_datetime(row['data_hora_consulta'])} — "
             f"{row['especialidade']}, {row['unidade_saude']} (status: {row['status']})"
-            for row in appointments
+            for number, row in enumerate(appointments, start=1)
         ]
         return AssistantReply(
             intent="other",
@@ -465,6 +473,20 @@ def _get_demo_appointments(patient_code: str) -> list[dict]:
         row for row in rows
         if row.get("status") not in excluded_statuses
     ][:5]
+
+
+def _demo_appointment_number(patient_code: str, appointment_id: int) -> int:
+    """Return a human-facing sequence number without exposing database IDs."""
+    if patient_code not in _demo_patient_codes():
+        raise ValueError("Código de paciente fictício inválido.")
+    now = datetime.now(timezone.utc)
+    rows = _load_demo_appointments(now - timedelta(days=1), now + timedelta(days=365), patient_code)
+    excluded_statuses = {"cancelado", "remarcado", "realizado", "falta"}
+    active_rows = [row for row in rows if row.get("status") not in excluded_statuses]
+    return next(
+        (number for number, row in enumerate(active_rows, start=1) if row.get("id") == appointment_id),
+        1,
+    )
 
 
 def _demo_patient_codes() -> set[str]:
@@ -664,8 +686,8 @@ def _get_demo_service_slots(
         .select("id,unidade_saude,especialidade,tipo_atendimento,data_hora_slot,origem_vaga")
         .eq("especialidade", specialty)
         .eq("tipo_atendimento", appointment_type)
+        .eq("is_demo", True)
         .eq("disponivel", True)
-        .like("unidade_saude", "TESTE - UBS %")
         .gte("data_hora_slot", now.isoformat())
         .lte("data_hora_slot", (now + timedelta(days=90)).isoformat())
         .order("data_hora_slot")
@@ -857,7 +879,7 @@ def demo_no_show_scores():
         appointment_date = _parse_datetime(row["data_hora_consulta"]).astimezone(timezone(timedelta(hours=-3))).date()
         today = now.astimezone(timezone(timedelta(hours=-3))).date()
         items.append({
-            "appointment_code": f"AG-{row['id']}",
+            "appointment_code": "",
             "unit": row["unidade_saude"],
             "specialty": row["especialidade"],
             "days_before": max(0, (appointment_date - today).days),
@@ -865,6 +887,8 @@ def demo_no_show_scores():
             "demo": True,
         })
     items.sort(key=lambda item: (item["risk_band"] != "elevada", item["days_before"]))
+    for number, item in enumerate(items, start=1):
+        item["appointment_code"] = f"Agendamento {number}"
     return {
         "items": items[:100],
         "demo": True,

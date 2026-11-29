@@ -7,7 +7,7 @@ const input = document.getElementById("msg");
 
 function visibleChatText(value) {
   return String(value)
-    .replace(/\s*\[{1,2}(?:ctx|slot|type|cancel|reschedule)\|[^\]\r\n]*\]{1,2}/gi, "")
+    .replace(/\s*\[{1,}\s*(?:ctx|slot|type|cancel|reschedule)\|[^\r\n]*?\]{1,}/gi, "")
     .trim();
 }
 

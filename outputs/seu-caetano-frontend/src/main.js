@@ -33,14 +33,14 @@ tabs.forEach((tab, index) => {
 function bubble(text, who = "assistant", actions = []) {
   const message = document.createElement("div");
   message.className = `bubble ${who}`;
-  message.textContent = text;
+  message.textContent = String(text).replace(/\s*\[\[.*?\]\]/g, "").trim();
   if (actions.length) {
     const group = document.createElement("div");
     group.className = "chat-actions";
     actions.forEach((label) => {
       const button = document.createElement("button");
       button.className = "chip";
-      button.textContent = label;
+      button.textContent = String(label).replace(/\s*\[\[.*?\]\]/g, "").trim();
       button.addEventListener("click", () => handleAction(label));
       group.append(button);
     });

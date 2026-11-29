@@ -7,6 +7,30 @@
 
 begin;
 
+alter table public.grade_horarios_livres
+    add column if not exists tipo_atendimento varchar(20);
+do $$
+begin
+    if not exists (
+        select 1 from pg_constraint
+        where conname = 'grade_horarios_livres_tipo_atendimento_check'
+          and conrelid = 'public.grade_horarios_livres'::regclass
+    ) then
+        alter table public.grade_horarios_livres
+            add constraint grade_horarios_livres_tipo_atendimento_check
+            check (tipo_atendimento is null or tipo_atendimento in
+                   ('primeira_consulta', 'retorno', 'exame'));
+    end if;
+end $$;
+
+update public.grade_horarios_livres
+set tipo_atendimento = case
+    when especialidade like 'Exames - %' then 'exame'
+    else 'primeira_consulta'
+end
+where tipo_atendimento is null
+  and unidade_saude like 'TESTE - UBS %';
+
 -- 1. Pacientes totalmente fictícios. Os códigos existentes 001-007 são preservados.
 insert into public.pacientes
     (codigo_sintetico, nome_primeiro, telefone, faixa_etaria, ocupacao,
@@ -145,24 +169,32 @@ with catalogs as (
     select
         u.unit as unidade_saude,
         s.specialty as especialidade,
+        t.appointment_type as tipo_atendimento,
         date_trunc('day', current_timestamp)
-            + make_interval(days => 3 + g.slot_no * 3,
-                            hours => 9 + g.slot_no * 2) as data_hora_slot,
+            + make_interval(days => (3 + g.slot_no * 3)::integer,
+                            hours => (9 + g.slot_no * 2 + t.type_no - 1)::integer) as data_hora_slot,
         case when (u.unit_no + s.specialty_no + g.slot_no) % 5 = 0
              then 'liberada_cancelamento' else 'grade_regular' end as origem_vaga
     from catalogs c
     cross join lateral unnest(c.units) with ordinality as u(unit, unit_no)
     cross join lateral unnest(c.specialties) with ordinality as s(specialty, specialty_no)
+    cross join lateral unnest(
+        case when s.specialty like 'Exames - %'
+             then array['exame']::text[]
+             else array['primeira_consulta', 'retorno']::text[]
+        end
+    ) with ordinality as t(appointment_type, type_no)
     cross join generate_series(0, 2) as g(slot_no)
 )
 insert into public.grade_horarios_livres
-    (unidade_saude, especialidade, data_hora_slot, disponivel, origem_vaga)
-select unidade_saude, especialidade, data_hora_slot, true, origem_vaga
+    (unidade_saude, especialidade, tipo_atendimento, data_hora_slot, disponivel, origem_vaga)
+select unidade_saude, especialidade, tipo_atendimento, data_hora_slot, true, origem_vaga
 from slots s
 where not exists (
     select 1 from public.grade_horarios_livres h
     where h.unidade_saude = s.unidade_saude
       and h.especialidade = s.especialidade
+      and h.tipo_atendimento = s.tipo_atendimento
       and h.data_hora_slot between current_timestamp - interval '30 days'
                                and current_timestamp + interval '30 days'
 );

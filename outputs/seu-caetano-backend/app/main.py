@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Seu Caetano do Sul API",
-    description="API demonstrativa com dados fictícios. Não altera agendamentos reais.",
+    description="API demonstrativa; mutações são limitadas aos registros sintéticos TESTE-SCS.",
     version="0.1.0",
 )
 
@@ -76,6 +77,30 @@ SERVICE_CATEGORIES = {
     "exames": ("laboratorio", "ultrassonografia", "radiologia", "mamografia", "eletrocardiograma"),
 }
 
+SERVICE_DATABASE_NAMES = {
+    "clinica-geral": "Clinica geral",
+    "pediatria": "Pediatria",
+    "ginecologia": "Ginecologia",
+    "cardiologia": "Cardiologia",
+    "ortopedia": "Ortopedia",
+    "oftalmologia": "Oftalmologia",
+    "dermatologia": "Dermatologia",
+    "odontologia": "Odontologia",
+    "fisioterapia": "Fisioterapia",
+    "laboratorio": "Exames - Laboratorio",
+    "ultrassonografia": "Exames - Ultrassonografia",
+    "radiologia": "Exames - Radiologia",
+    "mamografia": "Exames - Mamografia",
+    "eletrocardiograma": "Exames - Eletrocardiograma",
+}
+
+DEMO_UNITS = (
+    "TESTE - UBS Centro", "TESTE - UBS Fundacao", "TESTE - UBS Nova Gerty",
+    "TESTE - UBS Barcelona", "TESTE - UBS Prosperidade", "TESTE - UBS Sao Jose",
+    "TESTE - UBS Santa Paula", "TESTE - UBS Boa Vista", "TESTE - UBS Olimpico",
+    "TESTE - UBS Ceramica",
+)
+
 class AssistantMessage(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
@@ -110,6 +135,7 @@ def check_supabase_read_access():
     """Check the exact read path used by the demo chat without returning records."""
     try:
         appointments = _get_demo_appointments(N8N_CHAT_TEST_PATIENT_CODE)
+        slots = _get_demo_service_slots("Cardiologia", "primeira_consulta")
     except Exception:
         # Details go only to the backend console; never return credentials or records.
         logger.exception("Falha no diagnóstico de leitura do Supabase para o chat")
@@ -119,8 +145,9 @@ def check_supabase_read_access():
         ) from None
     return {
         "status": "ok",
-        "tables_readable": ["agendamentos", "pacientes"],
+        "tables_readable": ["agendamentos", "pacientes", "grade_horarios_livres"],
         "demo_appointments_found": len(appointments),
+        "demo_slots_found": len(slots),
     }
 
 @app.get("/api/services")
@@ -168,20 +195,118 @@ async def assistant_message(payload: AssistantMessage):
                 detail="Não foi possível obter uma resposta válida do workflow n8n.",
             ) from None
 
-    text = _normalize_text(payload.text)
+    raw_text = payload.text
+    text = _normalize_text(raw_text)
+
+    slot_action = re.search(r"\[\[slot\|(\d+)\|(\d+)\]\]", raw_text)
+    if slot_action:
+        previous_id = int(slot_action.group(2)) or None
+        try:
+            result = await asyncio.to_thread(
+                _demo_book_slot,
+                N8N_CHAT_TEST_PATIENT_CODE,
+                int(slot_action.group(1)),
+                previous_id,
+            )
+        except Exception:
+            logger.exception("Falha ao gravar agendamento sintético no Supabase")
+            raise HTTPException(
+                status_code=409,
+                detail="Não foi possível concluir: o horário pode ter sido ocupado ou a migração do chat ainda não foi aplicada.",
+            ) from None
+        action_word = "remarcado" if previous_id else "criado"
+        return AssistantReply(
+            intent="reschedule" if previous_id else "services",
+            reply=(f"Agendamento fictício {action_word} com sucesso: {result['specialty']}, "
+                   f"{result['unit']}, {_format_appointment_datetime(result['appointment_at'])}. "
+                   f"Código AG-{result['appointment_id']}. A alteração foi salva somente na base de demonstração."),
+            actions=["Ver meus agendamentos"],
+        )
+
+    cancel_action = re.search(r"\[\[cancel\|(\d+)\]\]", raw_text)
+    if cancel_action:
+        try:
+            result = await asyncio.to_thread(
+                _demo_cancel_appointment,
+                N8N_CHAT_TEST_PATIENT_CODE,
+                int(cancel_action.group(1)),
+            )
+        except Exception:
+            logger.exception("Falha ao cancelar agendamento sintético no Supabase")
+            raise HTTPException(
+                status_code=409,
+                detail="Não foi possível cancelar: o agendamento pode estar encerrado ou a migração do chat ainda não foi aplicada.",
+            ) from None
+        queue_note = (
+            " Uma oferta fictícia também foi registrada para a fila de espera."
+            if result["waitlist_offer_created"] else ""
+        )
+        return AssistantReply(
+            intent="cancel",
+            reply=(f"Agendamento AG-{result['appointment_id']} cancelado na base fictícia. "
+                   f"A vaga foi liberada.{queue_note} Nenhuma mensagem de WhatsApp foi enviada."),
+            actions=["Ver meus agendamentos", "Ver serviços"],
+        )
+
+    type_action = re.search(r"\[\[type\|([a-z0-9-]+)\|(primeira_consulta|retorno|exame)\]\]", raw_text)
+    if type_action:
+        service_id, appointment_type = type_action.groups()
+        return await _service_unit_reply(service_id, appointment_type)
+
+    context_action = re.search(r"\[\[ctx\|([a-z0-9-]+)\|(primeira_consulta|retorno|exame)\|(\d+)\]\]", raw_text)
+    if context_action:
+        service_id, appointment_type, previous_raw = context_action.groups()
+        unit = _match_demo_unit(text)
+        if unit:
+            specialty = SERVICE_DATABASE_NAMES.get(service_id)
+            if specialty:
+                try:
+                    slots = await asyncio.to_thread(
+                        _get_demo_service_slots, specialty, appointment_type, unit
+                    )
+                except Exception:
+                    logger.exception("Falha ao consultar vagas sintéticas para %s em %s", specialty, unit)
+                    raise HTTPException(status_code=503, detail="Não foi possível consultar as vagas fictícias no Supabase.") from None
+                return _slot_choices_reply(service_id, appointment_type, slots, int(previous_raw))
+
+    reschedule_action = re.search(r"\[\[reschedule\|(\d+)\]\]", raw_text)
+    if reschedule_action:
+        appointment_id = int(reschedule_action.group(1))
+        try:
+            appointments = await asyncio.to_thread(
+                _get_demo_appointments, N8N_CHAT_TEST_PATIENT_CODE
+            )
+        except Exception:
+            logger.exception("Falha ao localizar agendamento fictício para remarcação")
+            raise HTTPException(status_code=503, detail="Não foi possível consultar o agendamento fictício.") from None
+        appointment = next((row for row in appointments if row["id"] == appointment_id), None)
+        service = _service_for_database_name(appointment["especialidade"]) if appointment else None
+        if not appointment or not service:
+            return AssistantReply(intent="reschedule", reply="Esse agendamento fictício não está disponível para remarcação.", actions=[])
+        return await _service_unit_reply(
+            service["id"], appointment["tipo_atendimento"], appointment_id
+        )
+
     if text.startswith("escolher "):
-        return AssistantReply(
-            intent="reschedule",
-            reply="Opção fictícia selecionada. Nenhum agendamento foi alterado ou reservado.",
-            actions=[],
-        )
+        return AssistantReply(intent="reschedule", reply="Escolha uma opção exibida pelo chat para continuar.", actions=[])
+
     if any(word in text for word in ("remarcar", "remarca", "trocar horario", "mudar horario", "ver opcoes de horario")):
-        options = _demo_reschedule_options()
-        return AssistantReply(
-            intent="reschedule",
-            reply="Estas são opções fictícias para demonstrar a remarcação. Nenhum horário foi consultado ou reservado:",
-            actions=options,
-        )
+        try:
+            appointments = await asyncio.to_thread(
+                _get_demo_appointments, N8N_CHAT_TEST_PATIENT_CODE
+            )
+        except Exception:
+            logger.exception("Falha ao carregar agendamentos fictícios para remarcação")
+            raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
+        actions = [
+            (f"Remarcar AG-{row['id']} — {row['especialidade']} ({row['tipo_atendimento']}), {row['unidade_saude']}, "
+             f"{_format_appointment_datetime(row['data_hora_consulta'])} "
+             f"[[reschedule|{row['id']}]]")
+            for row in appointments
+        ]
+        reply = ("Selecione o agendamento fictício que deseja remarcar. Depois você poderá escolher o tipo de atendimento, unidade e horário."
+                 if actions else "Não encontrei agendamentos futuros disponíveis para remarcação neste perfil fictício.")
+        return AssistantReply(intent="reschedule", reply=reply, actions=actions)
     if "simular cancelamento" in text:
         return AssistantReply(
             intent="cancel",
@@ -189,10 +314,24 @@ async def assistant_message(payload: AssistantMessage):
             actions=[],
         )
     if any(word in text for word in ("cancelar", "cancelamento")):
+        try:
+            appointments = await asyncio.to_thread(
+                _get_demo_appointments, N8N_CHAT_TEST_PATIENT_CODE
+            )
+        except Exception:
+            logger.exception("Falha ao carregar agendamentos fictícios para cancelamento")
+            raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
+        actions = [
+            (f"Confirmar cancelamento AG-{row['id']} — {row['especialidade']} ({row['tipo_atendimento']}), {row['unidade_saude']}, "
+             f"{_format_appointment_datetime(row['data_hora_consulta'])} "
+             f"[[cancel|{row['id']}]]")
+            for row in appointments
+        ]
         return AssistantReply(
             intent="cancel",
-            reply="Posso explicar o cancelamento. Esta demonstração não cancela agendamentos reais.",
-            actions=["Simular cancelamento"],
+            reply=("Escolha o agendamento fictício para confirmar o cancelamento. A ação altera somente a base de demonstração."
+                   if actions else "Não encontrei agendamentos futuros disponíveis para cancelamento neste perfil fictício."),
+            actions=actions,
         )
     if "simular confirmacao" in text:
         return AssistantReply(
@@ -211,42 +350,47 @@ async def assistant_message(payload: AssistantMessage):
         "agendamento", "minha agenda", "meus horarios", "meu horario",
         "proxima consulta", "proximas consultas", "minha consulta marcada",
         "minhas consultas marcadas", "consulta marcada", "consultas marcadas",
-        "meu atendimento", "meus atendimentos",
+        "meu atendimento", "meus atendimentos", "meus agendamentos",
+        "ver meus agendamentos",
     )
     is_appointment_lookup = any(term in text for term in appointment_lookup_terms)
 
     selected_service = _match_service(text)
     if selected_service and not is_appointment_lookup:
-        if any(term in text for term in ("marcar", "agendar", "vaga", "horario", "disponibilidade", "consulta")):
-            try:
-                slots = await asyncio.to_thread(_get_demo_service_slots, selected_service["name"])
-            except Exception:
-                logger.exception("Falha ao consultar horários fictícios da especialidade %s", selected_service["name"])
-                raise HTTPException(
-                    status_code=503,
-                    detail="Não foi possível consultar os horários fictícios. Verifique a tabela grade_horarios_livres no Supabase.",
-                ) from None
-            if not slots:
+        schedule_request = any(term in text for term in (
+            "marcar", "agendar", "vaga", "horario", "disponibilidade", "consulta", "retorno",
+            "primeira vez", "onde", "unidade", "unidades", "atende", "local"
+        ))
+        if schedule_request:
+            appointment_type = _infer_appointment_type(text, selected_service["id"])
+            if not appointment_type:
                 return AssistantReply(
                     intent="services",
-                    reply=(f"Encontrei {selected_service['name']}, mas não há horários fictícios livres para ela na base agora. "
-                           "Você pode escolher outra especialidade ou unidade. Nenhum agendamento foi criado."),
-                    actions=["Consultas", "Exames", "Reabilitação"],
+                    reply=(f"Para {selected_service['name']}, você procura uma primeira consulta ou um retorno? "
+                           "Depois mostro as unidades e horários fictícios disponíveis."),
+                    actions=[
+                        f"Primeira consulta — {selected_service['name']} [[type|{selected_service['id']}|primeira_consulta]]",
+                        f"Retorno — {selected_service['name']} [[type|{selected_service['id']}|retorno]]",
+                    ],
                 )
-            options = [
-                f"Escolher { _format_appointment_datetime(row['data_hora_slot']) } — {row['unidade_saude']}"
-                for row in slots
-            ]
-            return AssistantReply(
-                intent="services",
-                reply=(f"Horários fictícios encontrados para {selected_service['name']}. Escolha uma opção para simular a seleção; "
-                       "isso não reserva nem cria um agendamento real:"),
-                actions=options,
-            )
+            unit = _match_demo_unit(text)
+            if unit:
+                try:
+                    slots = await asyncio.to_thread(
+                        _get_demo_service_slots,
+                        SERVICE_DATABASE_NAMES[selected_service["id"]],
+                        appointment_type,
+                        unit,
+                    )
+                except Exception:
+                    logger.exception("Falha ao consultar horários fictícios de %s em %s", selected_service["name"], unit)
+                    raise HTTPException(status_code=503, detail="Não foi possível consultar as vagas fictícias no Supabase.") from None
+                return _slot_choices_reply(selected_service["id"], appointment_type, slots, 0)
+            return await _service_unit_reply(selected_service["id"], appointment_type)
         return AssistantReply(
             intent="services",
             reply=(f"{selected_service['name']}: {selected_service['description']} "
-                   "Posso mostrar horários fictícios para esta especialidade."),
+                   "Posso mostrar unidades e horários fictícios para esta especialidade."),
             actions=[f"Ver horários: {selected_service['name']}"],
         )
 
@@ -411,37 +555,153 @@ def _match_service_category(text: str) -> tuple[str, tuple[str, ...]] | None:
     return None
 
 
-def _get_demo_service_slots(specialty: str) -> list[dict]:
-    """Return upcoming slots from synthetic UBS rows only; never reserve them."""
+def _service_for_database_name(specialty: str) -> dict | None:
+    service_id = next(
+        (service_id for service_id, db_name in SERVICE_DATABASE_NAMES.items() if db_name == specialty),
+        None,
+    )
+    return next((service for service in SERVICES if service["id"] == service_id), None)
+
+
+def _match_demo_unit(text: str) -> str | None:
+    return next(
+        (
+            unit for unit in DEMO_UNITS
+            if _normalize_text(unit) in text
+            or _normalize_text(unit.replace("TESTE - ", "")) in text
+        ),
+        None,
+    )
+
+
+def _infer_appointment_type(text: str, service_id: str) -> str | None:
+    specialty = SERVICE_DATABASE_NAMES.get(service_id, "")
+    if specialty.startswith("Exames - "):
+        return "exame"
+    if "retorno" in text:
+        return "retorno"
+    if "primeira consulta" in text or "primeira vez" in text or "novo paciente" in text:
+        return "primeira_consulta"
+    return None
+
+
+def _appointment_type_label(appointment_type: str) -> str:
+    return {
+        "primeira_consulta": "primeira consulta",
+        "retorno": "retorno",
+        "exame": "exame",
+    }.get(appointment_type, appointment_type)
+
+
+async def _service_unit_reply(
+    service_id: str, appointment_type: str, previous_appointment_id: int | None = None
+) -> AssistantReply:
+    specialty = SERVICE_DATABASE_NAMES.get(service_id)
+    service = next((item for item in SERVICES if item["id"] == service_id), None)
+    if not specialty or not service or appointment_type not in {"primeira_consulta", "retorno", "exame"}:
+        return AssistantReply(intent="services", reply="Não reconheci essa opção de atendimento.", actions=[])
+    try:
+        slots = await asyncio.to_thread(_get_demo_service_slots, specialty, appointment_type)
+    except Exception:
+        logger.exception("Falha ao consultar unidades fictícias para %s (%s)", specialty, appointment_type)
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível consultar unidades e horários fictícios. Confira a migração e a tabela grade_horarios_livres.",
+        ) from None
+    units = list(dict.fromkeys(row["unidade_saude"] for row in slots))
+    if not units:
+        return AssistantReply(
+            intent="services",
+            reply=(f"Não encontrei vagas fictícias para {service['name']} ({_appointment_type_label(appointment_type)}). "
+                   "Tente outra especialidade ou confira se a carga sintética de horários foi executada."),
+            actions=["Consultas", "Exames", "Reabilitação"],
+        )
+    previous_id = previous_appointment_id or 0
+    actions = [
+        (f"{unit} [[ctx|{service_id}|{appointment_type}|{previous_id}]]")
+        for unit in units
+    ]
+    return AssistantReply(
+        intent="reschedule" if previous_appointment_id else "services",
+        reply=(f"{service['name']} — {_appointment_type_label(appointment_type)}. "
+               f"Há horários fictícios disponíveis nestas unidades: {', '.join(units)}. Escolha uma unidade para ver os horários."),
+        actions=actions,
+    )
+
+
+def _slot_choices_reply(
+    service_id: str, appointment_type: str, slots: list[dict], previous_appointment_id: int
+) -> AssistantReply:
+    service = next((item for item in SERVICES if item["id"] == service_id), None)
+    if not service or not slots:
+        return AssistantReply(
+            intent="reschedule" if previous_appointment_id else "services",
+            reply="Não encontrei horários fictícios livres nessa unidade e tipo de atendimento.",
+            actions=["Consultas", "Exames", "Reabilitação"],
+        )
+    actions = [
+        (f"{_format_appointment_datetime(row['data_hora_slot'])} — {row['unidade_saude']} "
+         f"· {service['name']} · {_appointment_type_label(appointment_type)} "
+         f"[[slot|{row['id']}|{previous_appointment_id}]]")
+        for row in slots[:8]
+    ]
+    return AssistantReply(
+        intent="reschedule" if previous_appointment_id else "services",
+        reply=(f"Horários livres para {service['name']} ({_appointment_type_label(appointment_type)}) nesta unidade. "
+               "Selecione um para salvar a simulação na base fictícia:"),
+        actions=actions,
+    )
+
+
+def _get_demo_service_slots(
+    specialty: str, appointment_type: str, unit: str | None = None
+) -> list[dict]:
+    """Return upcoming slots from synthetic UBS rows for one service type."""
     client = get_supabase_client()
     now = datetime.now(timezone.utc)
-    response = (
+    query = (
         client.table("grade_horarios_livres")
-        .select("unidade_saude,especialidade,data_hora_slot,origem_vaga")
+        .select("id,unidade_saude,especialidade,tipo_atendimento,data_hora_slot,origem_vaga")
         .eq("especialidade", specialty)
+        .eq("tipo_atendimento", appointment_type)
         .eq("disponivel", True)
         .like("unidade_saude", "TESTE - UBS %")
         .gte("data_hora_slot", now.isoformat())
         .lte("data_hora_slot", (now + timedelta(days=90)).isoformat())
         .order("data_hora_slot")
-        .limit(3)
-        .execute()
     )
-    return _normalize_supabase_rows(response.data, "grade_horarios_livres")
+    if unit:
+        query = query.eq("unidade_saude", unit)
+    return _normalize_supabase_rows(query.limit(1000).execute().data, "grade_horarios_livres")
 
 
-def _demo_reschedule_options() -> list[str]:
-    sao_paulo = timezone(timedelta(hours=-3))
-    today = datetime.now(sao_paulo).date()
-    options: list[str] = []
-    cursor = today + timedelta(days=1)
-    while len(options) < 2:
-        if cursor.weekday() in {1, 3}:  # terça e quinta, somente opções demonstrativas
-            weekday = "Terça-feira" if cursor.weekday() == 1 else "Quinta-feira"
-            hour = "14h" if not options else "9h"
-            options.append(f"Escolher {weekday}, {cursor:%d/%m} às {hour}")
-        cursor += timedelta(days=1)
-    return options
+def _rpc_result(name: str, params: dict) -> dict:
+    response = get_supabase_client().rpc(name, params).execute()
+    data = response.data
+    if isinstance(data, list):
+        data = data[0] if data else None
+    if not isinstance(data, dict):
+        raise RuntimeError(f"A função {name} não retornou o resultado esperado.")
+    return data
+
+
+def _demo_book_slot(patient_code: str, slot_id: int, previous_id: int | None) -> dict:
+    if patient_code not in _demo_patient_codes():
+        raise ValueError("Código de paciente sintético inválido.")
+    return _rpc_result("demo_book_slot", {
+        "p_patient_code": patient_code,
+        "p_slot_id": slot_id,
+        "p_previous_appointment_id": previous_id,
+    })
+
+
+def _demo_cancel_appointment(patient_code: str, appointment_id: int) -> dict:
+    if patient_code not in _demo_patient_codes():
+        raise ValueError("Código de paciente sintético inválido.")
+    return _rpc_result("demo_cancel_appointment", {
+        "p_patient_code": patient_code,
+        "p_appointment_id": appointment_id,
+    })
 
 
 def _normalize_supabase_rows(data: object, table_name: str) -> list[dict]:

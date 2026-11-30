@@ -331,8 +331,7 @@ def create_demo_booking(payload: DemoBookingRequest):
         }
         probability = predict_probabilities([feature])[0]
         band = risk_band(probability)
-        reminders = {"baixa": [1], "moderada": [7, 1], "elevada": [7, 2, 1]}[band]
-        reminders = [days for days in reminders if days < feature["antecedencia_dias"]] or [min(reminders)]
+        reminders = _reminder_plan(probability, feature["antecedencia_dias"])
         risk = {"probability": round(probability, 3), "band": band, "reminders_days_before": reminders}
     except Exception:
         logger.exception("Não foi possível calcular o plano demonstrativo de lembretes após o agendamento")
@@ -383,7 +382,7 @@ def predict_no_show(payload: NoShowPredictionRequest):
     except Exception:
         logger.exception("Falha ao calcular o risco manual da demonstração")
         raise HTTPException(status_code=503, detail="Não foi possível carregar o modelo de risco.") from None
-    reminders = _reminder_plan(band, payload.antecedencia_dias)
+    reminders = _reminder_plan(probability, payload.antecedencia_dias)
     return {
         "probability": round(probability, 3),
         "band": band,
@@ -1135,10 +1134,23 @@ def _slot_matches_period(value: str, period: str) -> bool:
     return slot_at.weekday() == 5 or (slot_at.weekday() < 5 and slot_at.hour >= 17)
 
 
-def _reminder_plan(band: str, lead_days: int) -> list[int]:
-    plans = {"baixa": [1], "moderada": [7, 1], "elevada": [7, 2, 1]}
-    plan = plans[band]
-    return [day for day in plan if day < lead_days] or [min(plan)]
+def _reminder_plan(probability: float, lead_days: int) -> list[int]:
+    """Choose a synthetic reminder cadence from risk score and available lead time."""
+    if probability >= 0.65:
+        plan = [21, 14, 7, 3, 1]
+    elif probability >= 0.55:
+        plan = [14, 7, 3, 1]
+    elif probability >= 0.45:
+        plan = [10, 5, 2, 1]
+    elif probability >= 0.35:
+        plan = [7, 2, 1]
+    elif probability >= 0.275:
+        plan = [7, 1]
+    elif probability >= 0.20:
+        plan = [3, 1]
+    else:
+        plan = [1]
+    return [days for days in plan if days < lead_days]
 
 
 def _rpc_result(name: str, params: dict) -> dict:

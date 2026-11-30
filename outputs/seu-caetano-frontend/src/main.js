@@ -361,7 +361,10 @@ function setupRiskPage() {
       const result = await apiRequest("/api/no-show/predict", { method: "POST", body: JSON.stringify(data) });
       const bandNames = { baixa: "Baixo", moderada: "Médio", elevada: "Alto" };
       const days = result.reminders_days_before.map((day) => `${day} dia${day === 1 ? "" : "s"} antes`).join(", ");
-      resultBox.innerHTML = `<div class="risk-metrics"><div><span>Chance de falta</span><strong>${(result.probability * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</strong></div><div><span>Faixa de risco</span><strong>${bandNames[result.band]}</strong></div></div><p>Plano demonstrativo: ${result.reminders_days_before.length} lembrete(s) pelo WhatsApp — ${days}.</p><p class="smallprint">Nenhuma mensagem foi enviada.</p>`;
+      const planText = result.reminders_days_before.length
+        ? `Plano demonstrativo: ${result.reminders_days_before.length} lembrete(s) pelo WhatsApp — ${days}.`
+        : "Plano demonstrativo: sem lembretes, pois não há antecedência suficiente antes do atendimento.";
+      resultBox.innerHTML = `<div class="risk-metrics"><div><span>Chance de falta</span><strong>${(result.probability * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</strong></div><div><span>Faixa de risco</span><strong>${bandNames[result.band]}</strong></div></div><p>${planText}</p><p class="smallprint">A quantidade e os dias variam conforme o risco calculado e a antecedência. Nenhuma mensagem foi enviada.</p>`;
     } catch (error) {
       resultBox.textContent = error.message || "Não foi possível calcular o risco.";
     }

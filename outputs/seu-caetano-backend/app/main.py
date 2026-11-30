@@ -251,7 +251,9 @@ def create_demo_booking(payload: DemoBookingRequest):
         raise HTTPException(status_code=422, detail="Exames devem usar o tipo exame.")
     if not specialty.startswith("Exames - ") and payload.appointment_type == "exame":
         raise HTTPException(status_code=422, detail="Selecione um serviço de exame.")
-    work_link = None
+    # The form no longer asks about work status. Use the neutral synthetic
+    # category for new bookings; on reschedules, preserve the original value.
+    work_link = "Outra" if payload.previous_appointment_id is None else None
     if payload.works_business_hours is not None:
         work_link = {
             "Sim": "CLT",
@@ -261,8 +263,13 @@ def create_demo_booking(payload: DemoBookingRequest):
     try:
         previous = None
         if payload.previous_appointment_id is not None:
+            now = datetime.now(timezone.utc)
+            previous_rows = _load_demo_appointments(
+                now - timedelta(days=1), now + timedelta(days=365),
+                N8N_CHAT_TEST_PATIENT_CODE, payload.previous_appointment_id,
+            )
             previous = next(
-                (row for row in _get_demo_appointments(N8N_CHAT_TEST_PATIENT_CODE)
+                (row for row in previous_rows
                  if int(row["id"]) == payload.previous_appointment_id),
                 None,
             )
@@ -282,11 +289,13 @@ def create_demo_booking(payload: DemoBookingRequest):
             payload.appointment_type,
             payload.unit,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except Exception:
         logger.exception("Falha ao salvar agendamento do formulário do atendimento")
         raise HTTPException(
-            status_code=409,
-            detail="Não foi possível concluir. Confira se o horário continua disponível e se a migração do atendimento foi aplicada.",
+            status_code=503,
+            detail="Não foi possível salvar o agendamento no Supabase. Confira o log do backend para identificar a causa.",
         ) from None
     try:
         appointment_number = _demo_appointment_number(

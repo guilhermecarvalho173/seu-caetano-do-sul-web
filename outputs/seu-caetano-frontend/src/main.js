@@ -209,13 +209,10 @@ async function requestAssistant(text, displayText = text) {
       bookingContext = null;
       const booking = document.getElementById("booking-flow");
       booking.classList.add("reschedule-pending");
-      document.getElementById("booking-title").textContent = "Remarcar atendimento";
-      document.getElementById("booking-instructions").textContent = "Informe o código do agendamento para carregar os dados e as opções de remarcação.";
-      document.getElementById("booking-code-prompt").hidden = false;
-      document.getElementById("booking-form").hidden = true;
+      booking.hidden = true;
+      document.getElementById("booking-code-prompt").hidden = true;
+      document.getElementById("booking-form").hidden = false;
       document.getElementById("booking-current-summary").hidden = true;
-      booking.hidden = false;
-      booking.scrollIntoView({ behavior: "smooth", block: "center" });
     }
     if (completedMutation) {
       await Promise.all([loadRiskPanel(), loadDashboard()]);

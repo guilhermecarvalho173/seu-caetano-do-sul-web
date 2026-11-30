@@ -454,7 +454,7 @@ function setupPipelineAttendance() {
     <form id="booking-form" class="pipeline-form">
       <label id="booking-kind-label">Tipo de atendimento<select name="kind" required>
         <option value="" selected disabled>Selecione uma opção</option>
-        <option value="clinica-geral|primeira_consulta">Consulta com clínico geral</option>
+        <option value="clinica-geral|primeira_consulta">Clínico geral (primeira consulta)</option>
         <option value="__exam__">Exame (com pedido médico)</option>
         <option value="__return__">Retorno</option>
       </select></label>

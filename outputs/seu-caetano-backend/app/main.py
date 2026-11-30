@@ -8,8 +8,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
-import httpx
-
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -106,25 +104,40 @@ DEMO_UNITS = (
 class AssistantMessage(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
+class NoShowPredictionRequest(BaseModel):
+    vinculo_trabalho: Literal["CLT", "Autônomo/Informal", "Desempregado", "Aposentado", "Estudante"]
+    tipo_atendimento: Literal["primeira_consulta", "retorno", "exame"]
+    especialidade: str = Field(min_length=2, max_length=80)
+    turno: Literal["Manhã", "Tarde"]
+    dia_semana: Literal["Seg", "Ter", "Qua", "Qui", "Sex"]
+    antecedencia_dias: int = Field(ge=1, le=120)
+    agendamentos_anteriores: int = Field(ge=0, le=50)
+    faltas_anteriores: int = Field(ge=0, le=50)
+
+class DemoBookingRequest(BaseModel):
+    service_id: str = Field(min_length=1, max_length=60)
+    appointment_type: Literal["primeira_consulta", "retorno", "exame"]
+    unit: str = Field(min_length=2, max_length=100)
+    slot_id: int = Field(gt=0)
+    period: Literal["Manhã", "Tarde", "Depois das 17h ou sábado"]
+    works_business_hours: Literal["Sim", "Não", "Prefiro não dizer"]
+    family_reminders: bool = False
+
 class AssistantAction(BaseModel):
     label: str
     value: str
 
 class AssistantReply(BaseModel):
-    intent: Literal["services", "reschedule", "cancel", "confirm", "other"]
+    intent: Literal["services", "booking", "reschedule", "cancel", "confirm", "other"]
     reply: str
     actions: list[str | AssistantAction] = []
     demo: bool = True
 
 
-N8N_CHAT_WEBHOOK_URL = os.getenv("N8N_CHAT_WEBHOOK_URL", "").strip()
-N8N_CHAT_WEBHOOK_TOKEN = os.getenv("N8N_CHAT_WEBHOOK_TOKEN", "").strip()
-N8N_CHAT_HEADER_NAME = os.getenv("N8N_CHAT_HEADER_NAME", "x-chat-token").strip()
 N8N_CHAT_TEST_PATIENT_CODE = os.getenv(
     "CHAT_TEST_PATIENT_CODE",
     os.getenv("N8N_CHAT_TEST_PATIENT_CODE", "TESTE-SCS-001"),
 ).strip()
-CHAT_USE_N8N_WEBHOOK = os.getenv("CHAT_USE_N8N_WEBHOOK", "false").strip().lower() == "true"
 
 @app.get("/api/health")
 def health():
@@ -132,8 +145,8 @@ def health():
         "status": "ok",
         "demo": True,
         "supabase_configured": supabase is not None,
-        "n8n_chat_configured": bool(N8N_CHAT_WEBHOOK_URL and N8N_CHAT_WEBHOOK_TOKEN),
-        "chat_data_source": "n8n" if CHAT_USE_N8N_WEBHOOK else "supabase",
+        "n8n_chat_configured": False,
+        "chat_data_source": "pipeline-supabase",
     }
 
 @app.get("/api/supabase/check")
@@ -160,49 +173,187 @@ def check_supabase_read_access():
 def get_services():
     return {"items": SERVICES, "demo": True}
 
+@app.get("/api/booking/units")
+def get_booking_units(service_id: str, appointment_type: str):
+    specialty = SERVICE_DATABASE_NAMES.get(service_id)
+    if not specialty or appointment_type not in {"primeira_consulta", "retorno", "exame"}:
+        raise HTTPException(status_code=422, detail="Serviço ou tipo de atendimento inválido.")
+    if specialty.startswith("Exames - ") and appointment_type != "exame":
+        raise HTTPException(status_code=422, detail="Exames devem usar o tipo exame.")
+    try:
+        rows = _get_demo_service_slots(specialty, appointment_type)
+    except Exception:
+        logger.exception("Falha ao buscar unidades disponíveis para o agendamento demonstrativo")
+        raise HTTPException(status_code=503, detail="Não foi possível consultar unidades fictícias no Supabase.") from None
+    return {"items": list(dict.fromkeys(row["unidade_saude"] for row in rows)), "demo": True}
+
+@app.get("/api/booking/slots")
+def get_booking_slots(service_id: str, appointment_type: str, unit: str, period: str):
+    specialty = SERVICE_DATABASE_NAMES.get(service_id)
+    valid_periods = {"Manhã", "Tarde", "Depois das 17h ou sábado"}
+    if not specialty or appointment_type not in {"primeira_consulta", "retorno", "exame"} or period not in valid_periods:
+        raise HTTPException(status_code=422, detail="Filtros de horário inválidos.")
+    try:
+        rows = _get_demo_service_slots(specialty, appointment_type, unit)
+    except Exception:
+        logger.exception("Falha ao buscar horários demonstrativos")
+        raise HTTPException(status_code=503, detail="Não foi possível consultar horários fictícios no Supabase.") from None
+    slots = [row for row in rows if _slot_matches_period(row["data_hora_slot"], period)]
+    return {
+        "items": [{
+            "id": row["id"],
+            "appointment_at": row["data_hora_slot"],
+            "label": f"{_format_appointment_datetime(row['data_hora_slot'])} — {unit}",
+        } for row in slots[:30]],
+        "demo": True,
+    }
+
+@app.post("/api/booking")
+def create_demo_booking(payload: DemoBookingRequest):
+    specialty = SERVICE_DATABASE_NAMES.get(payload.service_id)
+    if not specialty:
+        raise HTTPException(status_code=422, detail="Serviço inválido.")
+    if specialty.startswith("Exames - ") and payload.appointment_type != "exame":
+        raise HTTPException(status_code=422, detail="Exames devem usar o tipo exame.")
+    if not specialty.startswith("Exames - ") and payload.appointment_type == "exame":
+        raise HTTPException(status_code=422, detail="Selecione um serviço de exame.")
+    work_link = {
+        "Sim": "CLT",
+        "Não": "Desempregado",
+        "Prefiro não dizer": "Desempregado",
+    }[payload.works_business_hours]
+    try:
+        matching_slots = _get_demo_service_slots(specialty, payload.appointment_type, payload.unit)
+        selected_slot = next((row for row in matching_slots if int(row["id"]) == payload.slot_id), None)
+        if not selected_slot or not _slot_matches_period(selected_slot["data_hora_slot"], payload.period):
+            raise ValueError("Horário não corresponde aos filtros escolhidos ou não está mais disponível.")
+        result = _demo_book_slot(
+            N8N_CHAT_TEST_PATIENT_CODE,
+            payload.slot_id,
+            None,
+            work_link,
+            payload.family_reminders,
+            specialty,
+            payload.appointment_type,
+            payload.unit,
+        )
+    except Exception:
+        logger.exception("Falha ao salvar agendamento do formulário do atendimento")
+        raise HTTPException(
+            status_code=409,
+            detail="Não foi possível concluir. Confira se o horário continua disponível e se a migração do atendimento foi aplicada.",
+        ) from None
+    try:
+        appointment_number = _demo_appointment_number(
+            N8N_CHAT_TEST_PATIENT_CODE, int(result["appointment_id"])
+        )
+    except Exception:
+        logger.exception("Agendamento foi salvo, mas não foi possível obter seu número de exibição")
+        appointment_number = None
+    risk = None
+    try:
+        now = datetime.now(timezone.utc)
+        appointment_at = _parse_datetime(result["appointment_at"]).astimezone(timezone(timedelta(hours=-3)))
+        history_rows = _load_demo_appointments(
+            now - timedelta(days=365), now + timedelta(days=365), N8N_CHAT_TEST_PATIENT_CODE
+        )
+        outcomes = [
+            row for row in history_rows
+            if _parse_datetime(row["data_hora_consulta"]) < now
+            and row.get("status") in {"realizado", "falta", "cancelado", "remarcado"}
+        ]
+        misses = sum(row.get("status") == "falta" for row in outcomes)
+        weekday_labels = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+        feature = {
+            "antecedencia_dias": max(0, (appointment_at.date() - now.astimezone(timezone(timedelta(hours=-3))).date()).days),
+            "agendamentos_anteriores": len(outcomes),
+            "faltas_anteriores": misses,
+            "taxa_faltas_hist": misses / max(len(outcomes), 1),
+            "vinculo_trabalho": work_link,
+            "tipo_atendimento": payload.appointment_type,
+            "especialidade": _model_specialty(specialty),
+            "turno": "Manhã" if appointment_at.hour < 12 else "Tarde",
+            "dia_semana": weekday_labels[appointment_at.weekday()],
+        }
+        probability = predict_probabilities([feature])[0]
+        band = risk_band(probability)
+        reminders = {"baixa": [1], "moderada": [7, 1], "elevada": [7, 2, 1]}[band]
+        reminders = [days for days in reminders if days < feature["antecedencia_dias"]] or [min(reminders)]
+        risk = {"probability": round(probability, 3), "band": band, "reminders_days_before": reminders}
+    except Exception:
+        logger.exception("Não foi possível calcular o plano demonstrativo de lembretes após o agendamento")
+    return {
+        "appointment_code": f"Agendamento {appointment_number}" if appointment_number else "registrado",
+        "appointment_at": _format_appointment_datetime(result["appointment_at"]),
+        "unit": result["unit"],
+        "specialty": result["specialty"],
+        "appointment_type": result["appointment_type"],
+        "family_reminders": payload.family_reminders,
+        "risk": risk,
+        "demo": True,
+    }
+
+@app.get("/api/no-show/model")
+def no_show_model_details():
+    metrics = get_model_metrics()
+    selected = metrics["modelo_escolhido"]
+    return {
+        "model": selected,
+        "auc_roc": metrics["comparacao"][selected]["auc_roc"],
+        "train_size": metrics["n_treino"],
+        "test_size": metrics["n_teste"],
+        "features": metrics["importancia_variaveis"],
+        "warning": "Avaliação feita com dados sintéticos. Não representa validação clínica.",
+        "demo": True,
+    }
+
+@app.post("/api/no-show/predict")
+def predict_no_show(payload: NoShowPredictionRequest):
+    if payload.faltas_anteriores > payload.agendamentos_anteriores:
+        raise HTTPException(status_code=422, detail="Faltas anteriores não pode ser maior que agendamentos anteriores.")
+    feature = {
+        "antecedencia_dias": payload.antecedencia_dias,
+        "agendamentos_anteriores": payload.agendamentos_anteriores,
+        "faltas_anteriores": payload.faltas_anteriores,
+        "taxa_faltas_hist": payload.faltas_anteriores / max(payload.agendamentos_anteriores, 1),
+        "vinculo_trabalho": payload.vinculo_trabalho,
+        "tipo_atendimento": payload.tipo_atendimento,
+        "especialidade": _model_specialty(payload.especialidade),
+        "turno": payload.turno,
+        "dia_semana": payload.dia_semana,
+    }
+    try:
+        probability = predict_probabilities([feature])[0]
+        band = risk_band(probability)
+    except Exception:
+        logger.exception("Falha ao calcular o risco manual da demonstração")
+        raise HTTPException(status_code=503, detail="Não foi possível carregar o modelo de risco.") from None
+    reminders = _reminder_plan(band, payload.antecedencia_dias)
+    return {
+        "probability": round(probability, 3),
+        "band": band,
+        "reminders_days_before": reminders,
+        "demo": True,
+    }
+
 @app.post("/api/assistant/message", response_model=AssistantReply)
 async def assistant_message(payload: AssistantMessage):
-    # Optional n8n path. The default chat path reads demo appointments directly
-    # through the backend's existing Supabase client and does not consume n8n runs.
-    if CHAT_USE_N8N_WEBHOOK:
-        if not N8N_CHAT_WEBHOOK_URL:
-            raise HTTPException(
-                status_code=503,
-                detail="CHAT_USE_N8N_WEBHOOK está ativo, mas falta N8N_CHAT_WEBHOOK_URL.",
-            )
-        if not N8N_CHAT_WEBHOOK_TOKEN:
-            raise HTTPException(
-                status_code=503,
-                detail="O webhook do n8n está configurado, mas falta o token de autenticação.",
-            )
-        try:
-            async with httpx.AsyncClient(timeout=20.0) as client:
-                response = await client.post(
-                    N8N_CHAT_WEBHOOK_URL,
-                    headers={N8N_CHAT_HEADER_NAME: N8N_CHAT_WEBHOOK_TOKEN},
-                    json={
-                        "codigo_sintetico": N8N_CHAT_TEST_PATIENT_CODE,
-                        "texto": payload.text,
-                    },
-                )
-                response.raise_for_status()
-                return AssistantReply(**response.json())
-        except httpx.HTTPStatusError as exc:
-            raise HTTPException(
-                status_code=502,
-                detail=(
-                    f"O n8n respondeu com HTTP {exc.response.status_code}. "
-                    "Confira autenticação, URL do webhook, execução e o nó que falhou no n8n."
-                ),
-            ) from None
-        except (httpx.RequestError, ValueError, TypeError):
-            raise HTTPException(
-                status_code=502,
-                detail="Não foi possível obter uma resposta válida do workflow n8n.",
-            ) from None
-
+    if _is_urgent_request(payload.text):
+        return AssistantReply(
+            intent="other",
+            reply=("Isso pode ser uma emergência. Ligue agora para o SAMU (192) ou procure a UPA/pronto-socorro "
+                   "mais próximo. Não espere pelo agendamento."),
+            actions=[],
+        )
     raw_text = payload.text
     text = _normalize_text(raw_text)
+
+    if any(term in text for term in ("atendente", "falar com alguem", "falar com uma pessoa", "pessoa da equipe", "humano")):
+        return AssistantReply(
+            intent="other",
+            reply="Este protótipo não está conectado a uma equipe humana. Para atendimento, entre em contato com a sua UBS.",
+            actions=[],
+        )
 
     slot_action = re.search(r"\[\[slot\|(\d+)\|(\d+)\]\]", raw_text)
     if slot_action:
@@ -260,6 +411,25 @@ async def assistant_message(payload: AssistantMessage):
             intent="cancel",
             reply=(f"Agendamento {appointment_number} cancelado na base fictícia. "
                    f"A vaga foi liberada.{queue_note} Nenhuma mensagem de WhatsApp foi enviada."),
+            actions=[AssistantAction(label="Voltar ao menu anterior", value="[[back]]")],
+        )
+
+    confirm_action = re.search(r"\[\[confirm\|(\d+)\]\]", raw_text)
+    if confirm_action:
+        appointment_id = int(confirm_action.group(1))
+        try:
+            result = await asyncio.to_thread(
+                _demo_confirm_appointment, N8N_CHAT_TEST_PATIENT_CODE, appointment_id
+            )
+            appointment_number = await asyncio.to_thread(
+                _demo_appointment_number, N8N_CHAT_TEST_PATIENT_CODE, appointment_id
+            )
+        except Exception:
+            logger.exception("Falha ao confirmar agendamento sintético")
+            raise HTTPException(status_code=409, detail="Não foi possível confirmar esse agendamento fictício.") from None
+        return AssistantReply(
+            intent="confirm",
+            reply=f"Presença confirmada para Agendamento {appointment_number}. A atualização ficou somente na base de demonstração.",
             actions=[AssistantAction(label="Voltar ao menu anterior", value="[[back]]")],
         )
 
@@ -377,10 +547,23 @@ async def assistant_message(payload: AssistantMessage):
             actions=[],
         )
     if any(word in text for word in ("confirmar", "presenca", "vou comparecer")):
+        try:
+            appointments = await asyncio.to_thread(_get_demo_appointments, N8N_CHAT_TEST_PATIENT_CODE)
+        except Exception:
+            logger.exception("Falha ao carregar agendamentos para confirmação")
+            raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
+        actions = [
+            AssistantAction(
+                label=f"Confirmar Agendamento {number} — {_format_appointment_datetime(row['data_hora_consulta'])}",
+                value=f"[[confirm|{row['id']}]]",
+            )
+            for number, row in enumerate(appointments, start=1)
+        ]
         return AssistantReply(
             intent="confirm",
-            reply="Posso ajudar com a confirmação. Esta demonstração não consulta nem altera agendamentos reais.",
-            actions=["Simular confirmação"],
+            reply=("Selecione qual agendamento deseja confirmar. A alteração é feita apenas na base sintética."
+                   if actions else "Não encontrei agendamentos futuros disponíveis para confirmação."),
+            actions=actions,
         )
 
     appointment_lookup_terms = (
@@ -419,7 +602,13 @@ async def assistant_message(payload: AssistantMessage):
                 reply="A disponibilidade de vacinas não está integrada a esta demonstração. Consulte sua unidade de saúde para obter a informação atualizada.",
                 actions=[],
             )
-
+        if classified_intent == "marcar":
+            return AssistantReply(
+                intent="booking",
+                reply=("Vamos marcar. Preencha as opções abaixo para eu procurar horários compatíveis. "
+                       "Consultas com especialista podem exigir encaminhamento da UBS."),
+                actions=[],
+            )
     selected_service = _match_service(text)
     if selected_service and not is_appointment_lookup:
         schedule_request = any(term in text for term in (
@@ -623,7 +812,7 @@ def _load_demo_appointments(
         .select(
             "id,paciente_id,unidade_saude,especialidade,tipo_atendimento,"
             "data_hora_consulta,data_criacao_agendamento,status,risco_noshow_score,"
-            "risco_noshow_nivel,antecedencia_dias"
+            "risco_noshow_nivel,antecedencia_dias,vinculo_trabalho,contato_familiar"
         )
         .in_("paciente_id", patient_ids)
         .gte("data_hora_consulta", start.astimezone(timezone.utc).isoformat())
@@ -668,6 +857,16 @@ def _load_demo_waitlist() -> list[dict]:
 def _normalize_text(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value.casefold())
     return "".join(char for char in normalized if not unicodedata.combining(char))
+
+
+def _is_urgent_request(value: str) -> bool:
+    text = _normalize_text(value)
+    urgent_terms = (
+        "dor no peito", "falta de ar", "nao consigo respirar", "desmaio", "desmaiou",
+        "sangramento", "sangrando", "convulsao", "avc", "derrame", "infarto",
+        "boca torta", "febre muito alta", "suicid", "me matar", "envenen", "overdose",
+    )
+    return any(term in text for term in urgent_terms)
 
 
 def _match_service(text: str) -> dict | None:
@@ -816,6 +1015,21 @@ def _get_demo_service_slots(
     return _normalize_supabase_rows(query.limit(1000).execute().data, "grade_horarios_livres")
 
 
+def _slot_matches_period(value: str, period: str) -> bool:
+    slot_at = _parse_datetime(value).astimezone(timezone(timedelta(hours=-3)))
+    if period == "Manhã":
+        return slot_at.weekday() < 5 and slot_at.hour < 12
+    if period == "Tarde":
+        return slot_at.weekday() < 5 and 12 <= slot_at.hour < 17
+    return slot_at.weekday() == 5 or (slot_at.weekday() < 5 and slot_at.hour >= 17)
+
+
+def _reminder_plan(band: str, lead_days: int) -> list[int]:
+    plans = {"baixa": [1], "moderada": [7, 1], "elevada": [7, 2, 1]}
+    plan = plans[band]
+    return [day for day in plan if day < lead_days] or [min(plan)]
+
+
 def _rpc_result(name: str, params: dict) -> dict:
     response = get_supabase_client().rpc(name, params).execute()
     data = response.data
@@ -826,9 +1040,28 @@ def _rpc_result(name: str, params: dict) -> dict:
     return data
 
 
-def _demo_book_slot(patient_code: str, slot_id: int, previous_id: int | None) -> dict:
+def _demo_book_slot(
+    patient_code: str,
+    slot_id: int,
+    previous_id: int | None,
+    work_link: str | None = None,
+    family_reminders: bool = False,
+    expected_specialty: str | None = None,
+    expected_type: str | None = None,
+    expected_unit: str | None = None,
+) -> dict:
     if patient_code not in _demo_patient_codes():
         raise ValueError("Código de paciente sintético inválido.")
+    if work_link is not None:
+        return _rpc_result("demo_book_slot_pipeline", {
+            "p_patient_code": patient_code,
+            "p_slot_id": slot_id,
+            "p_work_link": work_link,
+            "p_family_reminders": family_reminders,
+            "p_expected_specialty": expected_specialty,
+            "p_expected_type": expected_type,
+            "p_expected_unit": expected_unit,
+        })
     return _rpc_result("demo_book_slot", {
         "p_patient_code": patient_code,
         "p_slot_id": slot_id,
@@ -840,6 +1073,15 @@ def _demo_cancel_appointment(patient_code: str, appointment_id: int) -> dict:
     if patient_code not in _demo_patient_codes():
         raise ValueError("Código de paciente sintético inválido.")
     return _rpc_result("demo_cancel_appointment", {
+        "p_patient_code": patient_code,
+        "p_appointment_id": appointment_id,
+    })
+
+
+def _demo_confirm_appointment(patient_code: str, appointment_id: int) -> dict:
+    if patient_code not in _demo_patient_codes():
+        raise ValueError("Código de paciente sintético inválido.")
+    return _rpc_result("demo_confirm_appointment", {
         "p_patient_code": patient_code,
         "p_appointment_id": appointment_id,
     })
@@ -899,12 +1141,14 @@ def _format_appointment_datetime(value: str) -> str:
 
 
 def _model_specialty(value: str) -> str:
-    normalized = _normalize_text(value)
+    normalized = _normalize_text(value).replace("-", " ")
     aliases = {
         "clinica geral": "Clínica Geral",
         "exames laboratorio": "Exames Laboratoriais",
+        "exames laboratoriais": "Exames Laboratoriais",
         "exames ultrassonografia": "Ultrassonografia",
         "exames radiologia": "Raio-X",
+        "raio x": "Raio-X",
         "exames mamografia": "Mamografia",
         "exames eletrocardiograma": "Eletrocardiograma",
     }
@@ -935,6 +1179,7 @@ def _model_features_for_future_appointments(rows: list[dict], now: datetime) -> 
         patient_history = history.get(row["paciente_id"], [])
         previous_misses = sum(item.get("status") == "falta" for item in patient_history)
         previous_count = len(patient_history)
+        appointment_link = (row.get("vinculo_trabalho") or "").strip()
         occupation = (row.get("ocupacao") or "Outra").strip().casefold()
         occupations = {
             "clt": "CLT",
@@ -950,7 +1195,9 @@ def _model_features_for_future_appointments(rows: list[dict], now: datetime) -> 
             "agendamentos_anteriores": previous_count,
             "faltas_anteriores": previous_misses,
             "taxa_faltas_hist": previous_misses / max(previous_count, 1),
-            "vinculo_trabalho": occupations.get(occupation, "Outra"),
+            "vinculo_trabalho": appointment_link if appointment_link in {
+                "CLT", "Autônomo/Informal", "Desempregado", "Aposentado", "Estudante"
+            } else occupations.get(occupation, "Outra"),
             "tipo_atendimento": row["tipo_atendimento"],
             "especialidade": _model_specialty(row["especialidade"]),
             "turno": "Manhã" if appointment_at.hour < 12 else "Tarde",

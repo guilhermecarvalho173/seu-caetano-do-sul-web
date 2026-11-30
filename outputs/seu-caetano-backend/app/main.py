@@ -665,13 +665,6 @@ async def assistant_message(payload: AssistantMessage):
             actions=[service["name"] for service in category_services],
         )
 
-    if not is_appointment_lookup and any(term in text for term in ("ver servico", "quais servicos", "servicos disponiveis", "especialidades disponiveis", "listar servicos")):
-        return AssistantReply(
-            intent="services",
-            reply="Posso filtrar o catálogo por tipo. Qual grupo você quer consultar?",
-            actions=["Consultas", "Exames"],
-        )
-
     if any(term in text for term in appointment_lookup_terms):
         try:
             appointments = await asyncio.to_thread(
@@ -703,21 +696,21 @@ async def assistant_message(payload: AssistantMessage):
 
     if classified_intent == "marcar":
         return AssistantReply(
-            intent="services",
-            reply="Entendi que você quer marcar um atendimento. Escolha se procura uma consulta ou um exame.",
-            actions=["Consultas", "Exames"],
+            intent="booking",
+            reply="Vamos marcar. Preencha as opções abaixo para eu procurar horários compatíveis.",
+            actions=[],
         )
     if classified_intent == "remarcar":
         return AssistantReply(
             intent="reschedule",
-            reply="Entendi que você quer trocar a data ou o horário. Qual tipo de agendamento deseja remarcar?",
-            actions=["Preciso remarcar uma consulta", "Preciso remarcar um exame"],
+            reply="Entendi que você quer trocar a data ou o horário. Escreva se deseja remarcar uma consulta ou um exame.",
+            actions=[],
         )
     if classified_intent == "cancelar":
         return AssistantReply(
             intent="cancel",
-            reply="Entendi. Qual tipo de agendamento você deseja cancelar?",
-            actions=["Quero cancelar uma consulta", "Quero cancelar um exame"],
+            reply="Entendi. Escreva se deseja cancelar uma consulta ou um exame.",
+            actions=[],
         )
     if classified_intent == "resultado_exame":
         return AssistantReply(
@@ -729,32 +722,25 @@ async def assistant_message(payload: AssistantMessage):
         return AssistantReply(
             intent="other",
             reply="A posição individual na fila não está integrada ao protótipo. O painel mostra apenas indicadores sintéticos de vagas liberadas e reaproveitadas.",
-            actions=["Serviços disponíveis", "Voltar ao menu anterior"],
+            actions=["Voltar ao menu anterior"],
         )
     if classified_intent == "vacina":
         return AssistantReply(
             intent="other",
             reply="A disponibilidade de vacinas não está integrada a esta demonstração. Consulte sua unidade de saúde para obter a informação atualizada.",
-            actions=["Serviços disponíveis", "Voltar ao menu anterior"],
+            actions=["Voltar ao menu anterior"],
         )
 
-    if any(word in text for word in ("servico", "servicos", "especialidade", "ubs", "unidade de saude", "exame", "agendar", "consulta")):
+    if any(word in text for word in ("especialidade", "ubs", "unidade de saude", "exame", "agendar", "consulta")):
         return AssistantReply(
             intent="services",
-            reply="Para eu filtrar, diga a especialidade ou escolha um grupo de serviços.",
-            actions=["Consultas", "Exames"],
+            reply="Diga com suas palavras o nome da consulta, especialidade ou exame que procura.",
+            actions=[],
         )
     return AssistantReply(
         intent="other",
-        reply="Posso ajudar a encontrar serviços ou orientar sobre confirmação, cancelamento e remarcação.",
-        actions=[
-            "Serviços disponíveis",
-            "Quero marcar uma consulta",
-            "Preciso remarcar uma consulta",
-            "Quero cancelar uma consulta",
-            "Quero cancelar um exame",
-            "Preciso remarcar um exame",
-        ],
+        reply="Descreva com suas palavras o que você precisa. Posso orientar sobre marcação, confirmação, cancelamento ou remarcação de um atendimento fictício.",
+        actions=[],
     )
 
 

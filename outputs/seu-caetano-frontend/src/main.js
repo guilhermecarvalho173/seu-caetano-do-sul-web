@@ -12,15 +12,8 @@ activeSession.dataset.session = String(sessionNumber);
 for (const initialMessage of [...chat.children]) activeSession.append(initialMessage);
 chat.append(activeSession);
 const rootMenu = {
-  reply: "Menu principal. Escolha como quer continuar:",
-  actions: [
-    "Serviços disponíveis",
-    "Quero marcar uma consulta",
-    "Preciso remarcar uma consulta",
-    "Quero cancelar uma consulta",
-    "Quero cancelar um exame",
-    "Preciso remarcar um exame",
-  ],
+  reply: "Início do atendimento. Escreva o que você precisa no campo abaixo.",
+  actions: [],
 };
 let currentAssistantMenu = rootMenu;
 let requestInFlight = false;
@@ -145,9 +138,7 @@ async function requestAssistant(text, displayText = text) {
       menuHistory.splice(0, menuHistory.length, rootMenu);
     }
     currentAssistantMenu = { reply: result.reply, actions: result.actions || [] };
-    const normalizedRequest = cleanText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
-    const isServicesMenu = normalizedRequest === "servicos disponiveis";
-    bubble(result.reply, "assistant", result.actions || [], !isServicesMenu);
+    bubble(result.reply, "assistant", result.actions || []);
     if (result.intent === "booking") {
       const booking = document.getElementById("booking-flow");
       const requestText = displayText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
@@ -289,7 +280,7 @@ function setupRiskPage() {
 function setupPipelineAttendance() {
   const article = document.querySelector("#view-cidadao .grid.cols > article");
   article.querySelector("h3").textContent = "Atendimento";
-  article.querySelector(".sub").textContent = "Escreva o que você precisa, do seu jeito. Exemplos: quero marcar uma consulta, preciso remarcar meu exame ou quanto tempo falta na fila?";
+  article.querySelector(".sub").textContent = "Descreva com suas palavras o que você precisa.";
   const initialBubble = chat.querySelector(".bubble.assistant");
   initialBubble.textContent = "Olá! Sou o atendimento automático da Saúde de São Caetano do Sul. Como posso ajudar?";
   input.placeholder = "Escreva aqui o que você precisa";

@@ -620,86 +620,13 @@ function renderPipelineDashboard(data) {
 }
 
 async function loadDashboard() {
-  const status = document.getElementById("dashboard-status");
+  const status = document.getElementById("pipeline-status");
+  status.textContent = "Carregando cenário e gráficos...";
   try {
-    const summary = await apiRequest("/api/dashboard/summary");
-    const kpis = document.querySelectorAll("#view-gestao .kpi .num");
-    kpis[0].textContent = summary.indicators.appointments.toLocaleString("pt-BR");
-    kpis[1].textContent = summary.indicators.confirmations.toLocaleString("pt-BR");
-    kpis[2].textContent = summary.indicators.cancellations.toLocaleString("pt-BR");
-    kpis[3].textContent = summary.indicators.reused_slots.toLocaleString("pt-BR");
-    kpis[4].textContent = `${summary.indicators.attendance_percent}%`;
-    kpis[5].textContent = summary.indicators.absences.toLocaleString("pt-BR");
-    const deltas = document.querySelectorAll("#view-gestao .kpi .delta");
-    deltas[0].textContent = summary.period.label;
-    deltas[1].textContent = summary.indicators.appointments
-      ? `${Math.round(summary.indicators.confirmations / summary.indicators.appointments * 100)}% da janela`
-      : "Sem agendamentos na janela";
-    deltas[2].textContent = "Registros sintéticos";
-    deltas[3].textContent = "Fila de espera sintética";
-    deltas[4].textContent = `${summary.indicators.attended} consultas realizadas`;
-    deltas[5].textContent = `${summary.indicators.absence_percent}% dos resultados`;
-
-    const bars = document.getElementById("absence-bars");
-    bars.replaceChildren(...summary.absence_by_unit.map((unit) => {
-      const row = document.createElement("div");
-      row.className = "barrow";
-      const name = document.createElement("span");
-      name.textContent = unit.unit;
-      const track = document.createElement("div");
-      track.className = "track";
-      track.setAttribute("role", "img");
-      track.setAttribute("aria-label", `${unit.unit}: ${unit.attendance_percent}% de comparecimento e ${unit.rate_percent}% de faltas`);
-      const fill = document.createElement("div");
-      fill.className = "fill";
-      fill.style.width = `${Math.max(0, Math.min(100, unit.attendance_percent))}%`;
-      track.append(fill);
-      const metric = document.createElement("span");
-      metric.className = "metric";
-      metric.textContent = `${unit.attendance_percent}%`;
-      const detail = document.createElement("small");
-      detail.className = "bar-detail";
-      detail.textContent = `Faltas ${unit.rate_percent}% · ${unit.absences} falta(s) / ${unit.attended} realizada(s)`;
-      const content = document.createElement("div");
-      content.append(track, detail);
-      row.append(name, content, metric);
-      return row;
-    }));
-    if (!summary.absence_by_unit.length) {
-      const empty = document.createElement("p");
-      empty.className = "smallprint";
-      empty.textContent = "Ainda não há consultas realizadas ou faltas sintéticas suficientes para calcular este indicador.";
-      bars.append(empty);
-    }
-    const specialtyRows = document.getElementById("specialty-rows");
-    const specialtyEntries = summary.by_specialty.map((item) => {
-      const row = document.createElement("tr");
-      [item.specialty, `${item.attendance_percent}% (${item.completed})`, `${item.absence_percent}% (${item.absences})`, `${item.cancellation_percent}% (${item.cancellations})`, String(item.scheduled), String(item.reused_slots)].forEach((value) => {
-        const cell = document.createElement("td");
-        cell.textContent = value;
-        row.append(cell);
-      });
-      return row;
-    });
-    specialtyRows.replaceChildren(...specialtyEntries);
-    if (!specialtyEntries.length) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 6;
-      cell.textContent = "Nenhum agendamento sintético encontrado nesta janela.";
-      row.append(cell);
-      specialtyRows.append(row);
-    }
-    status.textContent = `${summary.warning} Janela: ${summary.period.label}.`;
-    try {
-      const pipeline = await apiRequest("/api/dashboard/pipeline");
-      renderPipelineDashboard(pipeline);
-    } catch (error) {
-      document.getElementById("pipeline-status").textContent = "Não foi possível carregar o cenário de impacto da pipeline.";
-      console.error(error);
-    }
+    const pipeline = await apiRequest("/api/dashboard/pipeline");
+    renderPipelineDashboard(pipeline);
   } catch (error) {
-    status.textContent = "Não foi possível carregar os indicadores. Verifique se o backend está ativo.";
+    status.textContent = "Não foi possível carregar o cenário. Verifique se o backend está ativo.";
     console.error(error);
   }
 }

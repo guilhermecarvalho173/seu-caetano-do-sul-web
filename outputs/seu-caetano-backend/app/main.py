@@ -475,18 +475,15 @@ async def assistant_message(payload: AssistantMessage):
         appointment_number = await asyncio.to_thread(
             _demo_appointment_number, N8N_CHAT_TEST_PATIENT_CODE, int(appointment["id"])
         )
-        try:
-            result = await asyncio.to_thread(
-                _demo_cancel_appointment, N8N_CHAT_TEST_PATIENT_CODE, int(appointment["id"])
-            )
-        except Exception:
-            logger.exception("Falha ao cancelar agendamento sintético por código fictício")
-            raise HTTPException(status_code=409, detail="Não foi possível cancelar esse agendamento fictício.") from None
-        queue_note = " Uma oferta fictícia também foi registrada para a fila de espera." if result["waitlist_offer_created"] else ""
         return AssistantReply(
             intent="cancel",
-            reply=f"{appointment_number} (código {fake_code.upper()}) cancelado na base fictícia. A vaga foi liberada.{queue_note} Nenhuma mensagem de WhatsApp foi enviada.",
-            actions=[],
+            reply=(f"Confirme o cancelamento de {appointment_number} (código {fake_code.upper()}): "
+                   f"{appointment['especialidade']} em {_format_appointment_datetime(appointment['data_hora_consulta'])}, "
+                   f"na unidade {appointment['unidade_saude']}?"),
+            actions=[AssistantAction(
+                label="Confirmar cancelamento",
+                value=f"[[cancel|{int(appointment['id'])}]]",
+            )],
         )
 
     confirm_action = re.search(r"\[\[confirm\|(\d+)\]\]", raw_text)
@@ -577,7 +574,9 @@ async def assistant_message(payload: AssistantMessage):
             )
         return AssistantReply(
             intent="booking",
-            reply="Vamos remarcar. Preencha o formulário abaixo da conversa para escolher a nova unidade e o horário.",
+            reply=(f"Vamos remarcar {appointment['especialidade']} ({_appointment_type_label(appointment['tipo_atendimento'])}), "
+                   f"atualmente em {_format_appointment_datetime(appointment['data_hora_consulta'])} "
+                   f"na unidade {appointment['unidade_saude']}. Escolha a nova unidade e o horário no formulário."),
             actions=[],
             context={"reschedule": {
                 "previous_appointment_id": int(appointment["id"]),
@@ -585,6 +584,8 @@ async def assistant_message(payload: AssistantMessage):
                 "appointment_type": appointment["tipo_atendimento"],
                 "specialty": appointment["especialidade"],
                 "unit": appointment["unidade_saude"],
+                "appointment_at": _format_appointment_datetime(appointment["data_hora_consulta"]),
+                "code": fake_code.upper(),
                 "family_reminders": bool(appointment.get("contato_familiar")),
             }},
         )

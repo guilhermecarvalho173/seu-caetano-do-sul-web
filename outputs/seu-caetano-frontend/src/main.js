@@ -171,21 +171,31 @@ async function requestAssistant(text, displayText = text) {
       const requestText = displayText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
       const bookingKind = document.querySelector('#booking-form select[name="kind"]');
       const kindLabel = document.getElementById("booking-kind-label");
-      const workField = document.getElementById("booking-work-field");
+      const rescheduleSummary = document.getElementById("booking-current-summary");
+      const isRescheduling = Boolean(bookingContext?.previous_appointment_id);
+      document.getElementById("booking-title").textContent = isRescheduling ? "Remarcar atendimento" : "Marcar atendimento";
+      document.getElementById("booking-instructions").textContent = isRescheduling
+        ? "Escolha a nova unidade, o melhor período e um horário disponível."
+        : "Escolha o atendimento, a unidade e o período.";
+      document.getElementById("booking-confirm").textContent = isRescheduling ? "Confirmar reagendamento" : "Confirmar agendamento";
       if (bookingContext) {
         bookingKind.value = `${bookingContext.service_id}|${bookingContext.appointment_type}`;
         bookingKind.replaceChildren(new Option(
           bookingContext.specialty || bookingKind.selectedOptions[0]?.text || "Atendimento selecionado",
           bookingKind.value,
         ));
-        const isRescheduling = Boolean(bookingContext.previous_appointment_id);
-        kindLabel.firstChild.textContent = isRescheduling ? "Escolha a opção de reagendamento" : "O que você precisa?";
-        workField.hidden = isRescheduling;
+        kindLabel.hidden = isRescheduling;
+        kindLabel.firstChild.textContent = "O que você precisa?";
+        rescheduleSummary.hidden = !isRescheduling;
+        rescheduleSummary.textContent = isRescheduling
+          ? `Agendamento atual: ${bookingContext.specialty} (${bookingContext.appointment_type === "exame" ? "exame" : bookingContext.appointment_type === "retorno" ? "retorno" : "consulta"}) · ${bookingContext.unit} · ${bookingContext.appointment_at} · código ${bookingContext.code}.`
+          : "";
         if (isRescheduling) document.querySelector('#booking-form input[name="family"]').checked = Boolean(bookingContext.family_reminders);
       } else {
         bookingKind.replaceChildren(...standardKindOptions.map((option) => option.cloneNode(true)));
         kindLabel.firstChild.textContent = "O que você precisa?";
-        workField.hidden = false;
+        kindLabel.hidden = false;
+        rescheduleSummary.hidden = true;
         if (requestText.includes("exame")) bookingKind.value = "laboratorio|exame";
         else if (requestText.includes("retorno")) bookingKind.value = "clinica-geral|retorno";
         else bookingKind.value = "clinica-geral|primeira_consulta";
@@ -199,10 +209,11 @@ async function requestAssistant(text, displayText = text) {
       bookingContext = null;
       const booking = document.getElementById("booking-flow");
       booking.classList.add("reschedule-pending");
+      document.getElementById("booking-title").textContent = "Remarcar atendimento";
+      document.getElementById("booking-instructions").textContent = "Informe o código do agendamento para carregar os dados e as opções de remarcação.";
       document.getElementById("booking-code-prompt").hidden = false;
       document.getElementById("booking-form").hidden = true;
-      document.getElementById("booking-work-field").hidden = true;
-      document.getElementById("booking-kind-label").firstChild.textContent = "Escolha a opção de reagendamento";
+      document.getElementById("booking-current-summary").hidden = true;
       booking.hidden = false;
       booking.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -252,7 +263,10 @@ async function handleAction(label) {
       document.getElementById("booking-flow").classList.remove("reschedule-pending");
       document.getElementById("booking-code-prompt").hidden = true;
       document.getElementById("booking-form").hidden = false;
-      document.getElementById("booking-work-field").hidden = false;
+      document.getElementById("booking-title").textContent = "Marcar atendimento";
+      document.getElementById("booking-instructions").textContent = "Escolha o atendimento, a unidade e o período.";
+      document.getElementById("booking-current-summary").hidden = true;
+      document.getElementById("booking-kind-label").hidden = false;
       rescheduleAwaitingCode = false;
       pendingCodeAction = null;
       pendingAppointmentType = null;
@@ -413,7 +427,42 @@ function setupPipelineAttendance() {
   booking.id = "booking-flow";
   booking.className = "booking-flow card";
   booking.hidden = true;
-  booking.innerHTML = `<h3>Marcar atendimento</h3><p class="sub">Escolha o atendimento, a unidade e o período.</p><p id="booking-code-prompt" class="notice" hidden>Digite o código do agendamento na conversa acima. Depois vou carregar as unidades e horários para esse atendimento.</p><form id="booking-form" class="pipeline-form"><label id="booking-kind-label">O que você precisa?<select name="kind"><option value="clinica-geral|primeira_consulta">Consulta com clínico geral · primeira consulta</option><option value="clinica-geral|retorno">Consulta com clínico geral · retorno</option><option value="pediatria|primeira_consulta">Pediatria</option><option value="ginecologia|primeira_consulta">Ginecologia</option><option value="cardiologia|primeira_consulta">Cardiologia</option><option value="ortopedia|primeira_consulta">Ortopedia</option><option value="oftalmologia|primeira_consulta">Oftalmologia</option><option value="dermatologia|primeira_consulta">Dermatologia</option><option value="odontologia|primeira_consulta">Odontologia</option><option value="fisioterapia|primeira_consulta">Fisioterapia</option><option value="laboratorio|exame">Exames de laboratório</option><option value="ultrassonografia|exame">Ultrassonografia</option><option value="radiologia|exame">Radiologia</option><option value="mamografia|exame">Mamografia</option><option value="eletrocardiograma|exame">Eletrocardiograma</option></select></label><label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label><label id="booking-work-field">Você trabalha em horário comercial?<select name="works"><option>Sim</option><option>Não</option><option>Prefiro não dizer</option></select></label><fieldset><legend>Melhor período</legend><label><input type="radio" name="period" value="Manhã"> Manhã</label><label><input type="radio" name="period" value="Tarde"> Tarde</label><label><input type="radio" name="period" value="Depois das 17h ou sábado" checked> Depois das 17h ou sábado</label></fieldset><label class="checkbox-label"><input type="checkbox" name="family"> Enviar os lembretes também para um familiar ou cuidador</label><p class="smallprint">Esta demonstração apenas registra a opção. Não envia WhatsApp nem SMS.</p><div class="row"><button id="booking-search" class="btn secondary" type="button">Ver horários</button></div><div id="booking-slots" class="booking-slots" role="radiogroup" aria-label="Horários disponíveis"></div><button id="booking-confirm" class="btn primary" type="submit" disabled>Confirmar agendamento</button><p id="booking-status" class="smallprint" role="status"></p></form>`;
+  booking.innerHTML = `
+    <h3 id="booking-title">Marcar atendimento</h3>
+    <p id="booking-instructions" class="sub">Escolha o atendimento, a unidade e o período.</p>
+    <p id="booking-current-summary" class="notice" hidden></p>
+    <p id="booking-code-prompt" class="notice" hidden>Digite o código do agendamento na conversa acima. Depois vou carregar as unidades e horários para esse atendimento.</p>
+    <form id="booking-form" class="pipeline-form">
+      <label id="booking-kind-label">O que você precisa?<select name="kind">
+        <option value="clinica-geral|primeira_consulta">Consulta com clínico geral · primeira consulta</option>
+        <option value="clinica-geral|retorno">Consulta com clínico geral · retorno</option>
+        <option value="pediatria|primeira_consulta">Pediatria</option>
+        <option value="ginecologia|primeira_consulta">Ginecologia</option>
+        <option value="cardiologia|primeira_consulta">Cardiologia</option>
+        <option value="ortopedia|primeira_consulta">Ortopedia</option>
+        <option value="oftalmologia|primeira_consulta">Oftalmologia</option>
+        <option value="dermatologia|primeira_consulta">Dermatologia</option>
+        <option value="odontologia|primeira_consulta">Odontologia</option>
+        <option value="fisioterapia|primeira_consulta">Fisioterapia</option>
+        <option value="laboratorio|exame">Exames de laboratório</option>
+        <option value="ultrassonografia|exame">Ultrassonografia</option>
+        <option value="radiologia|exame">Radiologia</option>
+        <option value="mamografia|exame">Mamografia</option>
+        <option value="eletrocardiograma|exame">Eletrocardiograma</option>
+      </select></label>
+      <label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label>
+      <fieldset><legend>Melhor período</legend>
+        <label><input type="radio" name="period" value="Manhã"> Manhã</label>
+        <label><input type="radio" name="period" value="Tarde"> Tarde</label>
+        <label><input type="radio" name="period" value="Depois das 17h ou sábado" checked> Depois das 17h ou sábado</label>
+      </fieldset>
+      <label class="checkbox-label"><input type="checkbox" name="family"> Enviar os lembretes também para um familiar ou cuidador</label>
+      <p class="smallprint">Esta demonstração apenas registra a opção. Não envia WhatsApp nem SMS.</p>
+      <div class="row"><button id="booking-search" class="btn secondary" type="button">Ver horários</button></div>
+      <div id="booking-slots" class="booking-slots" role="radiogroup" aria-label="Horários disponíveis"></div>
+      <button id="booking-confirm" class="btn primary" type="submit" disabled>Confirmar agendamento</button>
+      <p id="booking-status" class="smallprint" role="status"></p>
+    </form>`;
   article.querySelector(".chat-actions").after(booking);
 
   const root = document.createElement("div");
@@ -533,7 +582,7 @@ function setupPipelineAttendance() {
       const rescheduling = Boolean(bookingContext?.previous_appointment_id);
       const booked = await apiRequest("/api/booking", { method: "POST", body: JSON.stringify({
         ...selection, unit: units.value, slot_id: Number(selected.value), period: period(),
-        works_business_hours: rescheduling ? null : form.elements.works.value, family_reminders: form.elements.family.checked,
+        family_reminders: form.elements.family.checked,
         previous_appointment_id: bookingContext?.previous_appointment_id || null,
       }) });
       const kindText = { primeira_consulta: "Primeira consulta", retorno: "Retorno", exame: "Exame" }[booked.appointment_type];
@@ -548,8 +597,12 @@ function setupPipelineAttendance() {
       pendingAppointmentType = null;
       form.reset();
       kind.replaceChildren(...standardKindOptions.map((option) => option.cloneNode(true)));
+      document.getElementById("booking-title").textContent = "Marcar atendimento";
+      document.getElementById("booking-instructions").textContent = "Escolha o atendimento, a unidade e o período.";
       document.getElementById("booking-kind-label").firstChild.textContent = "O que você precisa?";
-      document.getElementById("booking-work-field").hidden = false;
+      document.getElementById("booking-kind-label").hidden = false;
+      document.getElementById("booking-confirm").textContent = "Confirmar agendamento";
+      document.getElementById("booking-current-summary").hidden = true;
       resetSlots();
       kind.dispatchEvent(new Event("change"));
       await Promise.all([loadDashboard(), loadRiskPanel()]);

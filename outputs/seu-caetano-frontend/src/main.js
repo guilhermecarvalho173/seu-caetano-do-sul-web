@@ -17,6 +17,9 @@ const rootMenu = {
 };
 let currentAssistantMenu = rootMenu;
 let requestInFlight = false;
+let pendingCodeAction = null;
+let pendingAppointmentType = null;
+let bookingContext = null;
 
 function setChatBusy(busy) {
   requestInFlight = busy;
@@ -40,7 +43,7 @@ function beginChatSession() {
 
 function visibleChatText(value) {
   return String(value)
-    .replace(/\s*\[{1,2}(?:ctx|slot|type|cancel|reschedule)\|[^\]]*\]{1,2}/gi, "")
+    .replace(/\s*\[{1,2}(?:ctx|slot|type|cancel(?:-code)?|confirm|reschedule(?:-code)?)\|[^\]]*\]{1,2}/gi, "")
     .replace(/\s*\[{1,2}back\]{1,2}/gi, "")
     .trim();
 }
@@ -98,7 +101,16 @@ tabs.forEach((tab, index) => {
 function bubble(text, who = "assistant", actions = [], includeBack = true) {
   const message = document.createElement("div");
   message.className = `bubble ${who}`;
-  message.textContent = visibleChatText(text);
+  const cleanText = visibleChatText(text);
+  cleanText.split(/(\*\*[^*]+\*\*)/g).filter(Boolean).forEach((part) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      const strong = document.createElement("strong");
+      strong.textContent = part.slice(2, -2);
+      message.append(strong);
+    } else {
+      message.append(document.createTextNode(part));
+    }
+  });
   const menuActions = [...actions];
   if (includeBack && who === "assistant" && menuHistory.length && !menuActions.some((item) => normalizeAction(item)?.label === "Voltar ao menu anterior")) {
     menuActions.push({ label: "Voltar ao menu anterior", value: "[[back]]" });
@@ -133,19 +145,46 @@ async function requestAssistant(text, displayText = text) {
       method: "POST",
       body: JSON.stringify({ text: cleanText }),
     });
-    const completedMutation = /^\[\[(?:slot|cancel|confirm)\|/i.test(cleanText);
+    const completedMutation = /^\[\[(?:slot|cancel(?:-code)?|confirm)\|/i.test(cleanText);
     if (completedMutation) {
       menuHistory.splice(0, menuHistory.length, rootMenu);
     }
     currentAssistantMenu = { reply: result.reply, actions: result.actions || [] };
     bubble(result.reply, "assistant", result.actions || []);
+    if ((result.intent === "cancel" || result.intent === "reschedule") && /código do agendamento/i.test(result.reply)) {
+      pendingCodeAction = result.intent;
+      const request = displayText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+      pendingAppointmentType = request.includes("exame") ? "exame" : request.includes("consulta") ? "consulta" : null;
+    }
+    if (/^\[\[(?:cancel-code|reschedule-code)\|/i.test(cleanText) && !/Não encontrei um agendamento/i.test(result.reply)) {
+      pendingCodeAction = null;
+      pendingAppointmentType = null;
+    }
     if (result.intent === "booking") {
+      bookingContext = result.context?.reschedule || result.context?.booking || null;
       const booking = document.getElementById("booking-flow");
       const requestText = displayText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
       const bookingKind = document.querySelector('#booking-form select[name="kind"]');
-      if (requestText.includes("exame")) bookingKind.value = "exame";
-      else if (requestText.includes("retorno")) bookingKind.value = "retorno";
-      else bookingKind.value = "consulta";
+      const kindLabel = document.getElementById("booking-kind-label");
+      const workField = document.getElementById("booking-work-field");
+      if (bookingContext) {
+        bookingKind.value = `${bookingContext.service_id}|${bookingContext.appointment_type}`;
+        bookingKind.replaceChildren(new Option(
+          bookingContext.specialty || bookingKind.selectedOptions[0]?.text || "Atendimento selecionado",
+          bookingKind.value,
+        ));
+        const isRescheduling = Boolean(bookingContext.previous_appointment_id);
+        kindLabel.firstChild.textContent = isRescheduling ? "Escolha a opção de reagendamento" : "O que você precisa?";
+        workField.hidden = isRescheduling;
+        if (isRescheduling) document.querySelector('#booking-form input[name="family"]').checked = Boolean(bookingContext.family_reminders);
+      } else {
+        bookingKind.replaceChildren(...standardKindOptions.map((option) => option.cloneNode(true)));
+        kindLabel.firstChild.textContent = "O que você precisa?";
+        workField.hidden = false;
+        if (requestText.includes("exame")) bookingKind.value = "laboratorio|exame";
+        else if (requestText.includes("retorno")) bookingKind.value = "clinica-geral|retorno";
+        else bookingKind.value = "clinica-geral|primeira_consulta";
+      }
       bookingKind.dispatchEvent(new Event("change"));
       booking.hidden = false;
       booking.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -168,6 +207,20 @@ async function handle(text) {
     return;
   }
   if (requestInFlight) return;
+  if (pendingCodeAction) {
+    const code = text.trim().toUpperCase();
+    if (!/^F\d{4,}$/.test(code)) {
+      beginChatSession();
+      bubble(text, "user");
+      bubble("Digite o código fictício do agendamento no formato F0002.");
+      return;
+    }
+    const marker = pendingCodeAction === "cancel" ? "cancel-code" : "reschedule-code";
+    const type = pendingAppointmentType ? `|${pendingAppointmentType}` : "";
+    beginChatSession();
+    await requestAssistant(`[[${marker}|${code}${type}]]`, code);
+    return;
+  }
   if (currentAssistantMenu) menuHistory.push(currentAssistantMenu);
   beginChatSession();
   await requestAssistant(text, visibleChatText(text));
@@ -286,10 +339,10 @@ function setupPipelineAttendance() {
   input.placeholder = "Escreva aqui o que você precisa";
   article.querySelector(".chat-actions").replaceChildren();
   const sidebar = document.querySelector("#view-cidadao .grid.cols > aside");
-  sidebar.innerHTML = `<h3>Acessibilidade desta página</h3><p class="sub">Recursos do atendimento conversacional</p><ul><li>Use o teclado: Tab para navegar e Enter para enviar.</li><li>Compatível com leitores de tela.</li><li>Ative letras maiores ou alto contraste acima da conversa.</li><li>Use o microfone para ditar e “Ouvir resposta” para escutar.</li><li>O VLibras traduz a página para Libras.</li><li>Você pode pedir para falar com uma pessoa da equipe da UBS.</li></ul><p class="smallprint">A disponibilidade real depende dos sistemas oficiais autorizados.</p>`;
+  sidebar.innerHTML = `<h3>Acessibilidade desta página</h3><p class="sub">Recursos do atendimento conversacional</p><ul><li>Use o teclado: Tab para navegar e Enter para enviar.</li><li>Compatível com leitores de tela.</li><li>Ative letras maiores acima da conversa.</li><li>Use o microfone para ditar e “Ouvir resposta” para escutar.</li><li>O VLibras traduz a página para Libras.</li><li>Você pode pedir para falar com uma pessoa da equipe da UBS.</li></ul><p class="smallprint">A disponibilidade real depende dos sistemas oficiais autorizados.</p>`;
   const toolbar = document.createElement("div");
   toolbar.className = "accessibility-tools";
-  toolbar.innerHTML = `<label><input id="large-text" type="checkbox"> Letras maiores</label><label><input id="high-contrast" type="checkbox"> Alto contraste</label><button id="speak-last" class="btn secondary" type="button">🔊 Ouvir resposta</button>`;
+  toolbar.innerHTML = `<label><input id="large-text" type="checkbox"> Letras maiores</label><button id="speak-last" class="btn secondary" type="button">🔊 Ouvir resposta</button>`;
   article.querySelector("h3").after(toolbar);
   const intro = article.querySelector(".sub");
   const emergency = document.createElement("p");
@@ -300,7 +353,7 @@ function setupPipelineAttendance() {
   booking.id = "booking-flow";
   booking.className = "booking-flow card";
   booking.hidden = true;
-  booking.innerHTML = `<h3>Marcar atendimento</h3><p class="sub">Escolha o atendimento, a unidade e o período. A disponibilidade vem dos horários fictícios do Supabase.</p><form id="booking-form" class="pipeline-form"><label>O que você precisa?<select name="kind"><option value="consulta">Consulta com clínico geral</option><option value="retorno">Retorno</option><option value="exame">Exame (com pedido médico)</option></select></label><label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label><label>Você trabalha em horário comercial?<select name="works"><option>Sim</option><option>Não</option><option>Prefiro não dizer</option></select></label><fieldset><legend>Melhor período</legend><label><input type="radio" name="period" value="Manhã"> Manhã</label><label><input type="radio" name="period" value="Tarde"> Tarde</label><label><input type="radio" name="period" value="Depois das 17h ou sábado" checked> Depois das 17h ou sábado</label></fieldset><label class="checkbox-label"><input type="checkbox" name="family"> Enviar os lembretes também para um familiar ou cuidador</label><p class="smallprint">Esta demonstração apenas registra a opção. Não envia WhatsApp nem SMS.</p><div class="row"><button id="booking-search" class="btn secondary" type="button">Ver horários</button></div><div id="booking-slots" class="booking-slots" role="radiogroup" aria-label="Horários disponíveis"></div><button id="booking-confirm" class="btn primary" type="submit" disabled>Confirmar agendamento</button><p id="booking-status" class="smallprint" role="status"></p></form>`;
+  booking.innerHTML = `<h3>Marcar atendimento</h3><p class="sub">Escolha o atendimento, a unidade e o período. A disponibilidade vem dos horários fictícios do Supabase.</p><form id="booking-form" class="pipeline-form"><label id="booking-kind-label">O que você precisa?<select name="kind"><option value="clinica-geral|primeira_consulta">Consulta com clínico geral · primeira consulta</option><option value="clinica-geral|retorno">Consulta com clínico geral · retorno</option><option value="pediatria|primeira_consulta">Pediatria</option><option value="ginecologia|primeira_consulta">Ginecologia</option><option value="cardiologia|primeira_consulta">Cardiologia</option><option value="ortopedia|primeira_consulta">Ortopedia</option><option value="oftalmologia|primeira_consulta">Oftalmologia</option><option value="dermatologia|primeira_consulta">Dermatologia</option><option value="odontologia|primeira_consulta">Odontologia</option><option value="fisioterapia|primeira_consulta">Fisioterapia</option><option value="laboratorio|exame">Exames de laboratório</option><option value="ultrassonografia|exame">Ultrassonografia</option><option value="radiologia|exame">Radiologia</option><option value="mamografia|exame">Mamografia</option><option value="eletrocardiograma|exame">Eletrocardiograma</option></select></label><label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label><label id="booking-work-field">Você trabalha em horário comercial?<select name="works"><option>Sim</option><option>Não</option><option>Prefiro não dizer</option></select></label><fieldset><legend>Melhor período</legend><label><input type="radio" name="period" value="Manhã"> Manhã</label><label><input type="radio" name="period" value="Tarde"> Tarde</label><label><input type="radio" name="period" value="Depois das 17h ou sábado" checked> Depois das 17h ou sábado</label></fieldset><label class="checkbox-label"><input type="checkbox" name="family"> Enviar os lembretes também para um familiar ou cuidador</label><p class="smallprint">Esta demonstração apenas registra a opção. Não envia WhatsApp nem SMS.</p><div class="row"><button id="booking-search" class="btn secondary" type="button">Ver horários</button><button id="booking-back" class="btn secondary" type="button">Voltar ao menu anterior</button></div><div id="booking-slots" class="booking-slots" role="radiogroup" aria-label="Horários disponíveis"></div><button id="booking-confirm" class="btn primary" type="submit" disabled>Confirmar agendamento</button><p id="booking-status" class="smallprint" role="status"></p></form>`;
   article.querySelector(".chat-actions").after(booking);
 
   const root = document.createElement("div");
@@ -315,7 +368,6 @@ function setupPipelineAttendance() {
   document.body.append(script);
 
   document.getElementById("large-text").addEventListener("change", (event) => document.body.classList.toggle("large-chat-text", event.target.checked));
-  document.getElementById("high-contrast").addEventListener("change", (event) => document.body.classList.toggle("high-contrast", event.target.checked));
   document.getElementById("speak-last").addEventListener("click", () => {
     const last = [...chat.querySelectorAll(".bubble.assistant")].filter((item) => !item.closest(".chat-session")?.hidden).at(-1);
     if (!last || !window.speechSynthesis) return;
@@ -329,9 +381,11 @@ function setupPipelineAttendance() {
   const kind = form.elements.kind;
   const units = form.elements.unit;
   const period = () => form.elements.period.value;
-  const serviceAndType = () => kind.value === "exame"
-    ? { service_id: "laboratorio", appointment_type: "exame" }
-    : { service_id: "clinica-geral", appointment_type: kind.value === "retorno" ? "retorno" : "primeira_consulta" };
+  const serviceAndType = () => {
+    const [service_id, appointment_type] = kind.value.split("|");
+    return { service_id, appointment_type };
+  };
+  const standardKindOptions = [...kind.options].map((option) => new Option(option.text, option.value));
   const resetSlots = (message = "") => {
     document.getElementById("booking-slots").replaceChildren();
     document.getElementById("booking-confirm").disabled = true;
@@ -345,6 +399,7 @@ function setupPipelineAttendance() {
       const params = new URLSearchParams(selection);
       const data = await apiRequest(`/api/booking/units?${params}`);
       units.replaceChildren(new Option(data.items.length ? "Selecione uma unidade" : "Sem unidades com vagas", ""), ...data.items.map((name) => new Option(name, name)));
+      if (bookingContext?.unit && data.items.includes(bookingContext.unit)) units.value = bookingContext.unit;
     } catch (error) {
       units.replaceChildren(new Option("Erro ao carregar unidades", ""));
       document.getElementById("booking-status").textContent = error.message;
@@ -354,6 +409,21 @@ function setupPipelineAttendance() {
   units.addEventListener("change", () => resetSlots());
   form.querySelectorAll('input[name="period"]').forEach((radio) => radio.addEventListener("change", () => resetSlots()));
   void loadUnits();
+  document.getElementById("booking-back").addEventListener("click", () => {
+    booking.hidden = true;
+    bookingContext = null;
+    pendingCodeAction = null;
+    pendingAppointmentType = null;
+    form.reset();
+    kind.replaceChildren(...standardKindOptions.map((option) => option.cloneNode(true)));
+    document.getElementById("booking-kind-label").firstChild.textContent = "O que você precisa?";
+    document.getElementById("booking-work-field").hidden = false;
+    resetSlots();
+    menuHistory.splice(0, menuHistory.length, rootMenu);
+    beginChatSession();
+    currentAssistantMenu = rootMenu;
+    bubble(rootMenu.reply);
+  });
   document.getElementById("booking-search").addEventListener("click", async () => {
     resetSlots("Buscando horários...");
     if (!units.value) { resetSlots("Escolha uma unidade disponível."); return; }
@@ -384,18 +454,26 @@ function setupPipelineAttendance() {
     document.getElementById("booking-confirm").disabled = true;
     document.getElementById("booking-status").textContent = "Salvando na base fictícia...";
     try {
+      const rescheduling = Boolean(bookingContext?.previous_appointment_id);
       const booked = await apiRequest("/api/booking", { method: "POST", body: JSON.stringify({
         ...selection, unit: units.value, slot_id: Number(selected.value), period: period(),
-        works_business_hours: form.elements.works.value, family_reminders: form.elements.family.checked,
+        works_business_hours: rescheduling ? null : form.elements.works.value, family_reminders: form.elements.family.checked,
+        previous_appointment_id: bookingContext?.previous_appointment_id || null,
       }) });
       const kindText = { primeira_consulta: "Primeira consulta", retorno: "Retorno", exame: "Exame" }[booked.appointment_type];
       const riskNames = { baixa: "baixo", moderada: "médio", elevada: "alto" };
       const riskText = booked.risk
         ? ` Risco demonstrativo: ${riskNames[booked.risk.band]} (${(booked.risk.probability * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%). Plano previsto: ${booked.risk.reminders_days_before.map((day) => `D-${day}`).join(", ")}.`
         : " O plano de risco não foi calculado nesta tentativa.";
-      bubble(`Agendado! ${kindText} em ${booked.appointment_at}, na ${booked.unit}. Código: ${booked.appointment_code}.${riskText}${booked.family_reminders ? " A opção de incluir familiar foi registrada." : ""} Nenhuma mensagem foi enviada.`, "assistant");
+      bubble(`${rescheduling ? "Remarcado" : "Agendado"}! ${booked.display_name}: ${kindText} em ${booked.appointment_at}, na ${booked.unit}. Código: ${booked.appointment_code}.${riskText}${booked.family_reminders ? " A opção de incluir familiar foi registrada." : ""} Nenhuma mensagem foi enviada.`, "assistant");
       booking.hidden = true;
+      bookingContext = null;
+      pendingCodeAction = null;
+      pendingAppointmentType = null;
       form.reset();
+      kind.replaceChildren(...standardKindOptions.map((option) => option.cloneNode(true)));
+      document.getElementById("booking-kind-label").firstChild.textContent = "O que você precisa?";
+      document.getElementById("booking-work-field").hidden = false;
       resetSlots();
       kind.dispatchEvent(new Event("change"));
       await Promise.all([loadDashboard(), loadRiskPanel()]);

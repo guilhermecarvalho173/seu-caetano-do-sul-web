@@ -120,8 +120,9 @@ class DemoBookingRequest(BaseModel):
     unit: str = Field(min_length=2, max_length=100)
     slot_id: int = Field(gt=0)
     period: Literal["Manhã", "Tarde", "Depois das 17h ou sábado"]
-    works_business_hours: Literal["Sim", "Não", "Prefiro não dizer"]
-    family_reminders: bool = False
+    works_business_hours: Literal["Sim", "Não", "Prefiro não dizer"] | None = None
+    family_reminders: bool | None = None
+    previous_appointment_id: int | None = Field(default=None, gt=0)
 
 class AssistantAction(BaseModel):
     label: str
@@ -131,6 +132,7 @@ class AssistantReply(BaseModel):
     intent: Literal["services", "booking", "reschedule", "cancel", "confirm", "other"]
     reply: str
     actions: list[str | AssistantAction] = []
+    context: dict | None = None
     demo: bool = True
 
 
@@ -217,12 +219,23 @@ def create_demo_booking(payload: DemoBookingRequest):
         raise HTTPException(status_code=422, detail="Exames devem usar o tipo exame.")
     if not specialty.startswith("Exames - ") and payload.appointment_type == "exame":
         raise HTTPException(status_code=422, detail="Selecione um serviço de exame.")
-    work_link = {
-        "Sim": "CLT",
-        "Não": "Desempregado",
-        "Prefiro não dizer": "Desempregado",
-    }[payload.works_business_hours]
+    work_link = None
+    if payload.works_business_hours is not None:
+        work_link = {
+            "Sim": "CLT",
+            "Não": "Desempregado",
+            "Prefiro não dizer": "Desempregado",
+        }[payload.works_business_hours]
     try:
+        previous = None
+        if payload.previous_appointment_id is not None:
+            previous = next(
+                (row for row in _get_demo_appointments(N8N_CHAT_TEST_PATIENT_CODE)
+                 if int(row["id"]) == payload.previous_appointment_id),
+                None,
+            )
+            if not previous or previous["especialidade"] != specialty or previous["tipo_atendimento"] != payload.appointment_type:
+                raise ValueError("O agendamento original não corresponde ao serviço a remarcar.")
         matching_slots = _get_demo_service_slots(specialty, payload.appointment_type, payload.unit)
         selected_slot = next((row for row in matching_slots if int(row["id"]) == payload.slot_id), None)
         if not selected_slot or not _slot_matches_period(selected_slot["data_hora_slot"], payload.period):
@@ -230,7 +243,7 @@ def create_demo_booking(payload: DemoBookingRequest):
         result = _demo_book_slot(
             N8N_CHAT_TEST_PATIENT_CODE,
             payload.slot_id,
-            None,
+            payload.previous_appointment_id,
             work_link,
             payload.family_reminders,
             specialty,
@@ -269,7 +282,7 @@ def create_demo_booking(payload: DemoBookingRequest):
             "agendamentos_anteriores": len(outcomes),
             "faltas_anteriores": misses,
             "taxa_faltas_hist": misses / max(len(outcomes), 1),
-            "vinculo_trabalho": work_link,
+            "vinculo_trabalho": result.get("vinculo_trabalho") or work_link or "Outra",
             "tipo_atendimento": payload.appointment_type,
             "especialidade": _model_specialty(specialty),
             "turno": "Manhã" if appointment_at.hour < 12 else "Tarde",
@@ -283,12 +296,13 @@ def create_demo_booking(payload: DemoBookingRequest):
     except Exception:
         logger.exception("Não foi possível calcular o plano demonstrativo de lembretes após o agendamento")
     return {
-        "appointment_code": f"Agendamento {appointment_number}" if appointment_number else "registrado",
+        "appointment_code": f"F{int(result['appointment_id']):04d}",
+        "display_name": f"Agendamento {appointment_number}" if appointment_number else "Agendamento registrado",
         "appointment_at": _format_appointment_datetime(result["appointment_at"]),
         "unit": result["unit"],
         "specialty": result["specialty"],
         "appointment_type": result["appointment_type"],
-        "family_reminders": payload.family_reminders,
+        "family_reminders": result.get("contato_familiar", payload.family_reminders),
         "risk": risk,
         "demo": True,
     }
@@ -414,6 +428,35 @@ async def assistant_message(payload: AssistantMessage):
             actions=[AssistantAction(label="Voltar ao menu anterior", value="[[back]]")],
         )
 
+    cancel_code_action = re.search(r"\[\[cancel-code\|(F\d{4,})(?:\|(exame|consulta))?\]\]", raw_text, re.IGNORECASE)
+    if cancel_code_action:
+        fake_code, requested_type = cancel_code_action.groups()
+        appointment = _find_demo_appointment_by_code(
+            N8N_CHAT_TEST_PATIENT_CODE, fake_code, requested_type
+        )
+        if not appointment:
+            return AssistantReply(
+                intent="cancel",
+                reply=f"Não encontrei um agendamento fictício aberto com o código {fake_code.upper()}. Confira o código enviado e tente novamente.",
+                actions=[],
+            )
+        appointment_number = await asyncio.to_thread(
+            _demo_appointment_number, N8N_CHAT_TEST_PATIENT_CODE, int(appointment["id"])
+        )
+        try:
+            result = await asyncio.to_thread(
+                _demo_cancel_appointment, N8N_CHAT_TEST_PATIENT_CODE, int(appointment["id"])
+            )
+        except Exception:
+            logger.exception("Falha ao cancelar agendamento sintético por código fictício")
+            raise HTTPException(status_code=409, detail="Não foi possível cancelar esse agendamento fictício.") from None
+        queue_note = " Uma oferta fictícia também foi registrada para a fila de espera." if result["waitlist_offer_created"] else ""
+        return AssistantReply(
+            intent="cancel",
+            reply=f"{appointment_number} (código {fake_code.upper()}) cancelado na base fictícia. A vaga foi liberada.{queue_note} Nenhuma mensagem de WhatsApp foi enviada.",
+            actions=[],
+        )
+
     confirm_action = re.search(r"\[\[confirm\|(\d+)\]\]", raw_text)
     if confirm_action:
         appointment_id = int(confirm_action.group(1))
@@ -481,32 +524,48 @@ async def assistant_message(payload: AssistantMessage):
             service["id"], appointment["tipo_atendimento"], appointment_id
         )
 
+    reschedule_code_action = re.search(r"\[\[reschedule-code\|(F\d{4,})(?:\|(exame|consulta))?\]\]", raw_text, re.IGNORECASE)
+    if reschedule_code_action:
+        fake_code, requested_type = reschedule_code_action.groups()
+        appointment = _find_demo_appointment_by_code(
+            N8N_CHAT_TEST_PATIENT_CODE, fake_code, requested_type
+        )
+        if not appointment:
+            return AssistantReply(
+                intent="reschedule",
+                reply=f"Não encontrei um agendamento fictício aberto com o código {fake_code.upper()}. Confira o código enviado e tente novamente.",
+                actions=[],
+            )
+        service = _service_for_database_name(appointment["especialidade"])
+        if not service:
+            return AssistantReply(
+                intent="reschedule",
+                reply="Esse tipo de agendamento não está disponível para remarcação neste protótipo.",
+                actions=[],
+            )
+        return AssistantReply(
+            intent="booking",
+            reply="Vamos remarcar. Preencha o formulário abaixo da conversa para escolher a nova unidade e o horário.",
+            actions=[],
+            context={"reschedule": {
+                "previous_appointment_id": int(appointment["id"]),
+                "service_id": service["id"],
+                "appointment_type": appointment["tipo_atendimento"],
+                "specialty": appointment["especialidade"],
+                "unit": appointment["unidade_saude"],
+                "family_reminders": bool(appointment.get("contato_familiar")),
+            }},
+        )
+
     if text.startswith("escolher "):
         return AssistantReply(intent="reschedule", reply="Escolha uma opção exibida pelo chat para continuar.", actions=[])
 
-    if any(word in text for word in ("remarcar", "remarca", "trocar horario", "mudar horario", "ver opcoes de horario")):
-        try:
-            appointments = await asyncio.to_thread(
-                _get_demo_appointments, N8N_CHAT_TEST_PATIENT_CODE
-            )
-        except Exception:
-            logger.exception("Falha ao carregar agendamentos fictícios para remarcação")
-            raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
-        if "exame" in text:
-            appointments = [row for row in appointments if row.get("tipo_atendimento") == "exame"]
-        elif "consulta" in text:
-            appointments = [row for row in appointments if row.get("tipo_atendimento") != "exame"]
-        actions = [
-            AssistantAction(
-                label=(f"Remarcar Agendamento {number} — {row['especialidade']} ({row['tipo_atendimento']}), "
-                       f"{row['unidade_saude']}, {_format_appointment_datetime(row['data_hora_consulta'])}"),
-                value=f"[[reschedule|{row['id']}]]",
-            )
-            for number, row in enumerate(appointments, start=1)
-        ]
-        reply = ("Selecione o agendamento fictício que deseja remarcar. Depois você poderá escolher o tipo de atendimento, unidade e horário."
-                 if actions else "Não encontrei agendamentos futuros disponíveis para remarcação neste perfil fictício.")
-        return AssistantReply(intent="reschedule", reply=reply, actions=actions)
+    if any(word in text for word in ("remarcar", "remarca", "reagendar", "reagenda", "trocar horario", "mudar horario", "ver opcoes de horario")):
+        return AssistantReply(
+            intent="reschedule",
+            reply="Certo, vamos remarcar. Qual é o **código do agendamento**? Ele aparece na mensagem do WhatsApp (exemplo: F0002).",
+            actions=[],
+        )
     if "simular cancelamento" in text:
         return AssistantReply(
             intent="cancel",
@@ -514,31 +573,10 @@ async def assistant_message(payload: AssistantMessage):
             actions=[],
         )
     if any(word in text for word in ("cancelar", "cancelamento")):
-        try:
-            appointments = await asyncio.to_thread(
-                _get_demo_appointments, N8N_CHAT_TEST_PATIENT_CODE
-            )
-        except Exception:
-            logger.exception("Falha ao carregar agendamentos fictícios para cancelamento")
-            raise HTTPException(status_code=503, detail="Não foi possível consultar seus agendamentos fictícios.") from None
-        if "exame" in text:
-            appointments = [row for row in appointments if row.get("tipo_atendimento") == "exame"]
-        elif "consulta" in text:
-            appointments = [row for row in appointments if row.get("tipo_atendimento") != "exame"]
-        actions = [
-            AssistantAction(
-                label=(f"Confirmar cancelamento de Agendamento {number} — {row['especialidade']} "
-                       f"({row['tipo_atendimento']}), {row['unidade_saude']}, "
-                       f"{_format_appointment_datetime(row['data_hora_consulta'])}"),
-                value=f"[[cancel|{row['id']}]]",
-            )
-            for number, row in enumerate(appointments, start=1)
-        ]
         return AssistantReply(
             intent="cancel",
-            reply=("Escolha o agendamento fictício para confirmar o cancelamento. A ação altera somente a base de demonstração."
-                   if actions else "Não encontrei agendamentos futuros disponíveis para cancelamento neste perfil fictício."),
-            actions=actions,
+            reply="Certo, vamos cancelar. Qual é o **código do agendamento**? Ele aparece na mensagem do WhatsApp (exemplo: F0002).",
+            actions=[],
         )
     if "simular confirmacao" in text:
         return AssistantReply(
@@ -602,12 +640,29 @@ async def assistant_message(payload: AssistantMessage):
                 reply="A disponibilidade de vacinas não está integrada a esta demonstração. Consulte sua unidade de saúde para obter a informação atualizada.",
                 actions=[],
             )
-        if classified_intent == "marcar":
+        explicit_booking_request = (
+            any(term in text for term in ("marcar", "agendar", "agendamento", "quero", "preciso", "gostaria"))
+            and (
+                any(term in text for term in ("consulta", "consultas", "exame", "exames"))
+                or _match_service(raw_text) is not None
+            )
+        )
+        if classified_intent == "marcar" or explicit_booking_request:
+            requested_service = _match_service(raw_text)
+            booking_context = None
+            if requested_service:
+                requested_type = _infer_appointment_type(text, requested_service["id"])
+                booking_context = {"booking": {
+                    "service_id": requested_service["id"],
+                    "specialty": requested_service["name"],
+                    "appointment_type": requested_type or "primeira_consulta",
+                }}
             return AssistantReply(
                 intent="booking",
-                reply=("Vamos marcar. Preencha as opções abaixo para eu procurar horários compatíveis. "
-                       "Consultas com especialista podem exigir encaminhamento da UBS."),
+                reply=("Vamos marcar. Preencha o formulário abaixo da conversa. "
+                       "Consultas com especialista precisam de encaminhamento do clínico geral da UBS."),
                 actions=[],
+                context=booking_context,
             )
     selected_service = _match_service(text)
     if selected_service and not is_appointment_lookup:
@@ -697,13 +752,14 @@ async def assistant_message(payload: AssistantMessage):
     if classified_intent == "marcar":
         return AssistantReply(
             intent="booking",
-            reply="Vamos marcar. Preencha as opções abaixo para eu procurar horários compatíveis.",
+            reply=("Vamos marcar. Preencha o formulário abaixo da conversa. "
+                   "Consultas com especialista precisam de encaminhamento do clínico geral da UBS."),
             actions=[],
         )
     if classified_intent == "remarcar":
         return AssistantReply(
             intent="reschedule",
-            reply="Entendi que você quer trocar a data ou o horário. Escreva se deseja remarcar uma consulta ou um exame.",
+            reply="Certo, vamos remarcar. Qual é o **código do agendamento**? Ele aparece na mensagem do WhatsApp (exemplo: F0002).",
             actions=[],
         )
     if classified_intent == "cancelar":
@@ -755,6 +811,24 @@ def _get_demo_appointments(patient_code: str) -> list[dict]:
         row for row in rows
         if row.get("status") not in excluded_statuses
     ][:5]
+
+
+def _find_demo_appointment_by_code(
+    patient_code: str, code: str, requested_type: str | None = None
+) -> dict | None:
+    match = re.fullmatch(r"F(\d{4,})", code.strip().upper())
+    if not match:
+        return None
+    appointment_id = int(match.group(1))
+    for row in _get_demo_appointments(patient_code):
+        if int(row["id"]) != appointment_id:
+            continue
+        if requested_type == "exame" and row.get("tipo_atendimento") != "exame":
+            return None
+        if requested_type == "consulta" and row.get("tipo_atendimento") == "exame":
+            return None
+        return row
+    return None
 
 
 def _demo_appointment_number(patient_code: str, appointment_id: int) -> int:
@@ -1038,10 +1112,11 @@ def _demo_book_slot(
 ) -> dict:
     if patient_code not in _demo_patient_codes():
         raise ValueError("Código de paciente sintético inválido.")
-    if work_link is not None:
+    if expected_specialty is not None:
         return _rpc_result("demo_book_slot_pipeline", {
             "p_patient_code": patient_code,
             "p_slot_id": slot_id,
+            "p_previous_appointment_id": previous_id,
             "p_work_link": work_link,
             "p_family_reminders": family_reminders,
             "p_expected_specialty": expected_specialty,

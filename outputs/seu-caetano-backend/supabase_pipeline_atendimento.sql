@@ -83,6 +83,7 @@ on conflict do nothing;
 create or replace function public.demo_book_slot_pipeline(
     p_patient_code text,
     p_slot_id bigint,
+    p_previous_appointment_id bigint,
     p_work_link text,
     p_family_reminders boolean,
     p_expected_specialty text,
@@ -97,13 +98,19 @@ as $$
 declare
     v_result jsonb;
     v_appointment_id bigint;
+    v_previous public.agendamentos%rowtype;
+    v_work_link text;
+    v_family_reminders boolean;
 begin
-    if p_work_link not in ('CLT', 'Autônomo/Informal', 'Desempregado', 'Aposentado', 'Estudante', 'Outra') then
+    if p_previous_appointment_id is null and p_work_link is null then
+        raise exception 'Informe o vínculo de trabalho do novo agendamento';
+    end if;
+    if p_work_link is not null and p_work_link not in ('CLT', 'Autônomo/Informal', 'Desempregado', 'Aposentado', 'Estudante', 'Outra') then
         raise exception 'Vínculo de trabalho inválido';
     end if;
 
     -- A função original valida paciente, vaga livre e transaciona o agendamento.
-    v_result := public.demo_book_slot(p_patient_code, p_slot_id, null);
+    v_result := public.demo_book_slot(p_patient_code, p_slot_id, p_previous_appointment_id);
     if v_result->>'specialty' <> p_expected_specialty
        or v_result->>'appointment_type' <> p_expected_type
        or v_result->>'unit' <> p_expected_unit then
@@ -111,15 +118,25 @@ begin
     end if;
 
     v_appointment_id := (v_result->>'appointment_id')::bigint;
+    if p_previous_appointment_id is not null then
+        select * into v_previous
+        from public.agendamentos
+        where id = p_previous_appointment_id;
+        if not found then
+            raise exception 'Agendamento anterior não encontrado';
+        end if;
+    end if;
+    v_work_link := coalesce(p_work_link, v_previous.vinculo_trabalho, 'Outra');
+    v_family_reminders := coalesce(p_family_reminders, v_previous.contato_familiar, false);
     update public.agendamentos
-    set vinculo_trabalho = p_work_link,
-        contato_familiar = coalesce(p_family_reminders, false),
+    set vinculo_trabalho = v_work_link,
+        contato_familiar = v_family_reminders,
         updated_at = now()
     where id = v_appointment_id;
 
     return v_result || jsonb_build_object(
-        'vinculo_trabalho', p_work_link,
-        'contato_familiar', coalesce(p_family_reminders, false)
+        'vinculo_trabalho', v_work_link,
+        'contato_familiar', v_family_reminders
     );
 end;
 $$;
@@ -164,9 +181,9 @@ begin
 end;
 $$;
 
-revoke all on function public.demo_book_slot_pipeline(text, bigint, text, boolean, text, text, text) from public;
+revoke all on function public.demo_book_slot_pipeline(text, bigint, bigint, text, boolean, text, text, text) from public;
 revoke all on function public.demo_confirm_appointment(text, bigint) from public;
-grant execute on function public.demo_book_slot_pipeline(text, bigint, text, boolean, text, text, text) to service_role;
+grant execute on function public.demo_book_slot_pipeline(text, bigint, bigint, text, boolean, text, text, text) to service_role;
 grant execute on function public.demo_confirm_appointment(text, bigint) to service_role;
 
 commit;

@@ -237,7 +237,7 @@ def get_booking_slots(service_id: str, appointment_type: str, unit: str, period:
         "items": [{
             "id": row["id"],
             "appointment_at": row["data_hora_slot"],
-            "label": f"{_format_appointment_datetime(row['data_hora_slot'])} — {unit}",
+            "label": _format_appointment_datetime(row["data_hora_slot"]),
         } for row in slots[:30]],
         "demo": True,
     }
@@ -1082,8 +1082,7 @@ def _slot_choices_reply(
         )
     actions = [
         AssistantAction(
-            label=(f"{_format_appointment_datetime(row['data_hora_slot'])} — {row['unidade_saude']} "
-                   f"· {service['name']} · {_appointment_type_label(appointment_type)}"),
+            label=_format_appointment_datetime(row["data_hora_slot"]),
             value=f"[[slot|{row['id']}|{previous_appointment_id}]]",
         )
         for row in slots[:8]

@@ -657,8 +657,9 @@ function renderComparisonChart(container, entries, labelKey) {
 function renderPipelineDashboard(data) {
   const unitFilter = document.getElementById("pipeline-unit-filter");
   const typeFilter = document.getElementById("pipeline-type-filter");
+  const visibleUnits = data.by_unit.filter((item) => item.unit.startsWith("UBS "));
   if (!unitFilter.options.length || unitFilter.options.length === 1) {
-    [...new Set(data.by_unit.map((item) => item.unit))].sort((a, b) => a.localeCompare(b, "pt-BR")).forEach((unit) => {
+    [...new Set(visibleUnits.map((item) => item.unit))].sort((a, b) => a.localeCompare(b, "pt-BR")).forEach((unit) => {
       const option = document.createElement("option");
       option.value = unit;
       option.textContent = unit;
@@ -672,7 +673,7 @@ function renderPipelineDashboard(data) {
   document.getElementById("sim-confirmations").textContent = data.overall.confirmations.toLocaleString("pt-BR");
   const selectedUnit = unitFilter.value;
   const selectedType = typeFilter.value;
-  const unitRows = selectedUnit ? data.by_unit.filter((item) => item.unit === selectedUnit) : data.by_unit;
+  const unitRows = selectedUnit ? visibleUnits.filter((item) => item.unit === selectedUnit) : visibleUnits;
   const examSpecialties = new Set(["Eletrocardiograma", "Exames Laboratoriais", "Mamografia", "Raio-X", "Ultrassonografia"]);
   const specialtyRows = selectedType
     ? data.by_specialty.filter((item) => (examSpecialties.has(item.specialty) ? "exame" : "consulta") === selectedType)

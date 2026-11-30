@@ -827,7 +827,7 @@ async def assistant_message(payload: AssistantMessage):
         )
     return AssistantReply(
         intent="other",
-        reply="Descreva com suas palavras o que você precisa. Posso orientar sobre marcação, confirmação, cancelamento ou remarcação de um atendimento fictício.",
+        reply="Não tenho certeza do que você precisa. Vou te passar para uma pessoa da equipe. Se preferir, escreva de outro jeito.",
         actions=[],
     )
 

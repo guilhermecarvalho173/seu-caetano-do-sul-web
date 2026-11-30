@@ -26,11 +26,20 @@
   <section class="card pipeline-card" aria-labelledby="pipeline-title">
     <h3 id="pipeline-title">Cenário de impacto da pipeline</h3>
     <p class="sub">Comparação sintética entre uma operação sem o sistema e uma operação simulada com lembretes segmentados e reaproveitamento de vagas.</p>
+    <div class="pipeline-filters" aria-label="Filtros de visualização">
+      <label>Unidade<select id="pipeline-unit-filter"><option value="">Todas</option></select></label>
+      <label>Tipo de atendimento<select id="pipeline-type-filter"><option value="">Todos</option><option value="consulta">Consultas</option><option value="exame">Exames</option></select></label>
+    </div>
+    <p class="smallprint filter-note">Unidade filtra o gráfico correspondente; tipo filtra a comparação por serviço. Os cards e as distribuições históricas mostram o total demonstrativo.</p>
     <div class="grid four pipeline-kpis">
-      <article class="card kpi"><div class="label">Faltas sem o sistema</div><div class="num" id="sim-no-system">—</div><div class="delta">Taxa no conjunto simulado</div></article>
-      <article class="card kpi"><div class="label">Faltas com o sistema</div><div class="num" id="sim-with-system">—</div><div class="delta">Estimativa do cenário</div></article>
+      <article class="card kpi"><div class="label">Taxa de falta com o sistema</div><div class="num" id="sim-with-system">—</div><div class="delta">Estimativa do cenário</div></article>
       <article class="card kpi"><div class="label">Redução relativa estimada</div><div class="num" id="sim-reduction">—</div><div class="delta">Não medida em campo</div></article>
-      <article class="card kpi"><div class="label">Vagas reaproveitadas</div><div class="num" id="sim-reused">—</div><div class="delta">Na simulação da fila</div></article>
+      <article class="card kpi"><div class="label">Vagas reaproveitadas pela fila</div><div class="num" id="sim-reused">—</div><div class="delta">Na simulação da fila</div></article>
+      <article class="card kpi"><div class="label">Pessoas aguardando na fila</div><div class="num" id="sim-waiting">—</div><div class="delta">Registros sintéticos ativos</div></article>
+      <article class="card kpi"><div class="label">Lembretes enviados</div><div class="num" id="sim-reminders">—</div><div class="delta">Na simulação da pipeline</div></article>
+      <article class="card kpi"><div class="label">Confirmações</div><div class="num" id="sim-confirmations">—</div><div class="delta">Registradas na simulação</div></article>
+      <article class="card kpi"><div class="label">Remarcações</div><div class="num" id="sim-reschedules">—</div><div class="delta">Registros sintéticos no Supabase</div></article>
+      <article class="card kpi"><div class="label">Cancelamentos</div><div class="num" id="sim-cancellations">—</div><div class="delta">Registrados na base sintética</div></article>
     </div>
     <div class="grid cols pipeline-charts">
       <article class="card"><h3>Taxa de falta por unidade</h3><p class="sub">Sem o sistema × com o sistema (simulado)</p><div id="pipeline-units-chart" class="sim-chart" aria-live="polite"></div></article>

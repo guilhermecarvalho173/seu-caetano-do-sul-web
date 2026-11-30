@@ -28,3 +28,19 @@ button:disabled{opacity:.55;cursor:wait}
 .pipeline-charts .risk-band-row .sim-track,.pipeline-charts .reason-row .sim-track{height:12px}
 @media(max-width:820px){.pipeline-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.pipeline-charts{grid-template-columns:1fr}}
 @media(max-width:520px){.pipeline-kpis{grid-template-columns:1fr 1fr;gap:9px}.pipeline-kpis .card{padding:14px 12px}.pipeline-kpis .kpi .num{font-size:24px}.pipeline-charts>.card{padding:17px}.pipeline-charts .sim-row{grid-template-columns:1fr;gap:5px}.pipeline-charts .risk-band-row,.pipeline-charts .reason-row{grid-template-columns:minmax(105px,1fr) minmax(60px,1.4fr) 52px;gap:8px;font-size:12px}.pipeline-charts .sim-line{grid-template-columns:72px minmax(45px,1fr) 48px;font-size:11px;gap:7px}}
+
+/* Filtros e gráficos de colunas do painel da pipeline. */
+.pipeline-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0 8px}
+.pipeline-filters label{display:grid;gap:7px;font-weight:600;color:var(--ink)}
+.pipeline-filters select{min-height:44px;padding:9px 12px;border:1px solid #b8cfc3;border-radius:10px;background:#fff;color:var(--ink);font:inherit}
+.filter-note{margin:0 0 14px}
+.pipeline-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.column-chart{display:flex;flex-direction:row;align-items:stretch;justify-content:space-around;gap:14px;min-height:245px;padding:12px 8px 0;border-bottom:1px solid #dce8e1}
+.chart-column{display:flex;flex:1 1 0;min-width:0;flex-direction:column;align-items:center;justify-content:flex-end;gap:8px;text-align:center}
+.column-track{display:flex;align-items:flex-end;justify-content:center;width:min(62px,70%);height:150px!important;border-radius:8px 8px 0 0;background:#edf2ef;overflow:hidden}
+.column-track .sim-fill{width:100%;min-height:3px;border-radius:8px 8px 0 0}
+.column-label{min-height:36px;display:flex;align-items:flex-start;justify-content:center;font-size:13px;line-height:1.25;overflow-wrap:anywhere}
+.chart-column strong{font-size:14px;color:var(--ink)}
+.column-label{order:3}.column-track{order:2}.chart-column strong{order:1}
+@media(max-width:820px){.pipeline-filters{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.pipeline-filters{grid-template-columns:1fr}.column-chart{gap:7px;min-height:220px;padding-inline:0}.column-track{height:130px!important;width:min(48px,75%)}.column-label{font-size:11px;min-height:44px}.chart-column strong{font-size:12px}}

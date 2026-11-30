@@ -537,7 +537,7 @@ function renderComparisonChart(container, entries, labelKey) {
     row.className = "sim-row";
     const label = document.createElement("span");
     label.className = "sim-label";
-    label.textContent = `${entry[labelKey]} · n=${entry.appointments.toLocaleString("pt-BR")}`;
+    label.textContent = entry[labelKey];
     const pair = document.createElement("div");
     pair.className = "sim-pair";
     [["Sem sistema", entry.absence_without_system_percent, "without"], ["Com sistema", entry.absence_with_system_percent, "with"]].forEach(([caption, value, color]) => {
@@ -571,26 +571,47 @@ function renderComparisonChart(container, entries, labelKey) {
 }
 
 function renderPipelineDashboard(data) {
-  document.getElementById("sim-no-system").textContent = `${data.overall.absence_without_system_percent}%`;
+  const unitFilter = document.getElementById("pipeline-unit-filter");
+  const typeFilter = document.getElementById("pipeline-type-filter");
+  if (!unitFilter.options.length || unitFilter.options.length === 1) {
+    [...new Set(data.by_unit.map((item) => item.unit))].sort((a, b) => a.localeCompare(b, "pt-BR")).forEach((unit) => {
+      const option = document.createElement("option");
+      option.value = unit;
+      option.textContent = unit;
+      unitFilter.append(option);
+    });
+  }
   document.getElementById("sim-with-system").textContent = `${data.overall.absence_with_system_percent}%`;
   document.getElementById("sim-reduction").textContent = `${data.overall.relative_reduction_percent}%`;
   document.getElementById("sim-reused").textContent = data.overall.reused_slots.toLocaleString("pt-BR");
-  renderComparisonChart(document.getElementById("pipeline-units-chart"), data.by_unit, "unit");
-  renderComparisonChart(document.getElementById("pipeline-specialties-chart"), data.by_specialty, "specialty");
+  document.getElementById("sim-reminders").textContent = data.overall.reminders.toLocaleString("pt-BR");
+  document.getElementById("sim-confirmations").textContent = data.overall.confirmations.toLocaleString("pt-BR");
+  const selectedUnit = unitFilter.value;
+  const selectedType = typeFilter.value;
+  const unitRows = selectedUnit ? data.by_unit.filter((item) => item.unit === selectedUnit) : data.by_unit;
+  const examSpecialties = new Set(["Eletrocardiograma", "Exames Laboratoriais", "Mamografia", "Raio-X", "Ultrassonografia"]);
+  const specialtyRows = selectedType
+    ? data.by_specialty.filter((item) => (examSpecialties.has(item.specialty) ? "exame" : "consulta") === selectedType)
+    : data.by_specialty;
+  renderComparisonChart(document.getElementById("pipeline-units-chart"), unitRows, "unit");
+  renderComparisonChart(document.getElementById("pipeline-specialties-chart"), specialtyRows, "specialty");
 
   const riskChart = document.getElementById("pipeline-risk-chart");
-  const maxRiskRate = Math.max(1, ...data.by_risk_band.map((item) => item.observed_absence_percent));
+  riskChart.className = "sim-chart column-chart";
+  const riskBands = [...data.by_risk_band].sort((a, b) => ({ baixo: 0, medio: 1, alto: 2 }[a.band] ?? 3) - ({ baixo: 0, medio: 1, alto: 2 }[b.band] ?? 3));
+  const maxRiskRate = Math.max(1, ...riskBands.map((item) => item.observed_absence_percent));
   const riskLabels = { baixo: "Baixo", medio: "Médio", alto: "Alto" };
-  riskChart.replaceChildren(...data.by_risk_band.map((item) => {
+  riskChart.replaceChildren(...riskBands.map((item) => {
     const row = document.createElement("div");
-    row.className = "risk-band-row";
+    row.className = "risk-band-row chart-column";
     const label = document.createElement("span");
-    label.textContent = `${riskLabels[item.band] || item.band} · n=${item.appointments.toLocaleString("pt-BR")}`;
+    label.className = "column-label";
+    label.textContent = riskLabels[item.band] || item.band;
     const track = document.createElement("div");
-    track.className = "sim-track";
+    track.className = "sim-track column-track";
     const fill = document.createElement("div");
     fill.className = "sim-fill without";
-    fill.style.width = `${Math.max(0, Math.min(100, item.observed_absence_percent / maxRiskRate * 100))}%`;
+    fill.style.height = `${Math.max(0, Math.min(100, item.observed_absence_percent / maxRiskRate * 100))}%`;
     track.append(fill);
     const value = document.createElement("strong");
     value.textContent = `${item.observed_absence_percent}%`;
@@ -599,17 +620,19 @@ function renderPipelineDashboard(data) {
   }));
 
   const reasons = document.getElementById("pipeline-reasons-chart");
+  reasons.className = "sim-chart column-chart";
   const maxReason = Math.max(1, ...data.absence_reasons.map((item) => item.percent));
   reasons.replaceChildren(...data.absence_reasons.map((item) => {
     const row = document.createElement("div");
-    row.className = "reason-row";
+    row.className = "reason-row chart-column";
     const label = document.createElement("span");
-    label.textContent = `${item.reason} · n=${item.count.toLocaleString("pt-BR")}`;
+    label.className = "column-label";
+    label.textContent = item.reason;
     const track = document.createElement("div");
-    track.className = "sim-track";
+    track.className = "sim-track column-track";
     const fill = document.createElement("div");
     fill.className = "sim-fill reason";
-    fill.style.width = `${Math.max(0, Math.min(100, item.percent / maxReason * 100))}%`;
+    fill.style.height = `${Math.max(0, Math.min(100, item.percent / maxReason * 100))}%`;
     track.append(fill);
     const value = document.createElement("strong");
     value.textContent = `${item.percent}%`;
@@ -619,12 +642,32 @@ function renderPipelineDashboard(data) {
   document.getElementById("pipeline-status").textContent = `${data.source}. Período: ${data.simulation_period.join(" a ")}. ${data.overall.appointments.toLocaleString("pt-BR")} agendamentos simulados. ${data.warning}`;
 }
 
+document.getElementById("pipeline-unit-filter").addEventListener("change", () => {
+  if (window.pipelineDashboardData) renderPipelineDashboard(window.pipelineDashboardData);
+});
+document.getElementById("pipeline-type-filter").addEventListener("change", () => {
+  if (window.pipelineDashboardData) renderPipelineDashboard(window.pipelineDashboardData);
+});
+
 async function loadDashboard() {
   const status = document.getElementById("pipeline-status");
   status.textContent = "Carregando cenário e gráficos...";
   try {
     const pipeline = await apiRequest("/api/dashboard/pipeline");
+    window.pipelineDashboardData = pipeline;
     renderPipelineDashboard(pipeline);
+    try {
+      const operational = await apiRequest("/api/dashboard/summary");
+      const indicators = operational.indicators;
+      document.getElementById("sim-waiting").textContent = indicators.waiting_in_queue.toLocaleString("pt-BR");
+      document.getElementById("sim-reschedules").textContent = indicators.reschedules.toLocaleString("pt-BR");
+      document.getElementById("sim-cancellations").textContent = indicators.cancellations.toLocaleString("pt-BR");
+    } catch (error) {
+      ["sim-waiting", "sim-reschedules", "sim-cancellations"].forEach((id) => {
+        document.getElementById(id).textContent = "—";
+      });
+      console.error("Não foi possível carregar os indicadores operacionais do Supabase", error);
+    }
   } catch (error) {
     status.textContent = "Não foi possível carregar o cenário. Verifique se o backend está ativo.";
     console.error(error);

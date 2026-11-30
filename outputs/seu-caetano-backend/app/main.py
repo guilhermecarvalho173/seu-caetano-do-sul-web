@@ -1349,6 +1349,8 @@ def dashboard_summary():
             "scheduled": sum(1 for row in rows if row.get("status") in scheduled_statuses),
             "confirmations": sum(1 for row in rows if row.get("status") == "confirmado"),
             "cancellations": cancellations,
+            "reschedules": sum(1 for row in rows if row.get("status") == "remarcado"),
+            "waiting_in_queue": sum(1 for row in queue_rows if row.get("status_fila") == "aguardando"),
             "reused_slots": sum(1 for row in queue_rows if row.get("status_fila") == "realocado"),
             "attended": attended,
             "absences": absences,

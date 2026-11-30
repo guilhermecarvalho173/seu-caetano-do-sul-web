@@ -100,7 +100,7 @@ tabs.forEach((tab, index) => {
   });
 });
 
-function bubble(text, who = "assistant", actions = [], includeBack = true) {
+function bubble(text, who = "assistant", actions = []) {
   const message = document.createElement("div");
   message.className = `bubble ${who}`;
   const cleanText = visibleChatText(text);
@@ -113,10 +113,7 @@ function bubble(text, who = "assistant", actions = [], includeBack = true) {
       message.append(document.createTextNode(part));
     }
   });
-  const menuActions = [...actions];
-  if (includeBack && who === "assistant" && menuHistory.length && !menuActions.some((item) => normalizeAction(item)?.label === "Voltar ao menu anterior")) {
-    menuActions.push({ label: "Voltar ao menu anterior", value: "[[back]]" });
-  }
+  const menuActions = actions.filter((item) => normalizeAction(item)?.label !== "Voltar ao menu anterior");
   if (menuActions.length) {
     const group = document.createElement("div");
     group.className = "chat-actions message-actions";
@@ -369,10 +366,10 @@ function setupPipelineAttendance() {
   input.placeholder = "Escreva aqui o que você precisa";
   article.querySelector(".chat-actions").replaceChildren();
   const sidebar = document.querySelector("#view-cidadao .grid.cols > aside");
-  sidebar.innerHTML = `<h3>Acessibilidade desta página</h3><p class="sub">Recursos do atendimento conversacional</p><ul><li>Use o teclado: Tab para navegar e Enter para enviar.</li><li>Compatível com leitores de tela.</li><li>Ative letras maiores acima da conversa.</li><li>Use o microfone para ditar e “Ouvir resposta” para escutar.</li><li>O VLibras traduz a página para Libras.</li><li>Você pode pedir para falar com uma pessoa da equipe da UBS.</li></ul><p class="smallprint">A disponibilidade real depende dos sistemas oficiais autorizados.</p>`;
+  sidebar.innerHTML = `<h3>Acessibilidade</h3><p class="sub">Recursos e orientações para usar o atendimento</p><ul><li>Funciona só com o teclado: <strong>Tab</strong> para navegar, <strong>Enter</strong> para enviar.</li><li>Compatível com leitores de tela (NVDA, VoiceOver, TalkBack).</li><li>Letras maiores, alto contraste e conteúdo que se reorganiza com zoom de 200% (reflow).</li><li><strong>VLibras</strong> para tradução em Libras e <strong>Ouvir resposta</strong> para escutar o texto.</li><li>Linguagem simples. A qualquer momento você pode pedir para falar com uma pessoa.</li><li>Diretrizes de referência: WCAG 2.2 nível AA e eMAG 3.1.</li></ul><p class="smallprint">A disponibilidade real depende dos sistemas oficiais autorizados.</p>`;
   const toolbar = document.createElement("div");
   toolbar.className = "accessibility-tools";
-  toolbar.innerHTML = `<label><input id="large-text" type="checkbox"> Letras maiores</label><button id="speak-last" class="btn secondary" type="button">🔊 Ouvir resposta</button>`;
+  toolbar.innerHTML = `<label><input id="large-text" type="checkbox"> Letras maiores</label><label><input id="high-contrast" type="checkbox"> Alto contraste</label><button id="speak-last" class="btn secondary" type="button">🔊 Ouvir resposta</button>`;
   article.querySelector("h3").after(toolbar);
   const intro = article.querySelector(".sub");
   const emergency = document.createElement("p");
@@ -398,6 +395,7 @@ function setupPipelineAttendance() {
   document.body.append(script);
 
   document.getElementById("large-text").addEventListener("change", (event) => document.body.classList.toggle("large-chat-text", event.target.checked));
+  document.getElementById("high-contrast").addEventListener("change", (event) => document.body.classList.toggle("high-contrast", event.target.checked));
   document.getElementById("speak-last").addEventListener("click", () => {
     const last = [...chat.querySelectorAll(".bubble.assistant")].filter((item) => !item.closest(".chat-session")?.hidden).at(-1);
     if (!last || !window.speechSynthesis) return;

@@ -5,6 +5,7 @@ import os
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Literal
 
 import httpx
@@ -13,6 +14,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from app.supabase_client import get_supabase_client, supabase
+from app.no_show_model import get_model_metrics, predict_probabilities, risk_band
+from app.text_intent import classify_request
 
 logger = logging.getLogger(__name__)
 
@@ -389,6 +392,34 @@ async def assistant_message(payload: AssistantMessage):
     )
     is_appointment_lookup = any(term in text for term in appointment_lookup_terms)
 
+    # Run informational intents before catalog matching: "resultado do meu exame"
+    # mentions an exam but must not be interpreted as a request to book one.
+    try:
+        classified_intent = classify_request(raw_text)["intent"]
+    except Exception:
+        logger.exception("Classificador de intenção indisponível; usando regras determinísticas")
+        classified_intent = "outro"
+
+    if not is_appointment_lookup:
+        if classified_intent == "resultado_exame":
+            return AssistantReply(
+                intent="other",
+                reply="Este protótipo não consulta laudos ou resultados clínicos. Para obter o resultado, entre em contato com a unidade onde o exame foi realizado.",
+                actions=["Exames"],
+            )
+        if classified_intent == "fila":
+            return AssistantReply(
+                intent="other",
+                reply="A posição individual na fila não está integrada ao protótipo. O painel mostra apenas indicadores sintéticos de vagas liberadas e reaproveitadas.",
+                actions=[],
+            )
+        if classified_intent == "vacina":
+            return AssistantReply(
+                intent="other",
+                reply="A disponibilidade de vacinas não está integrada a esta demonstração. Consulte sua unidade de saúde para obter a informação atualizada.",
+                actions=[],
+            )
+
     selected_service = _match_service(text)
     if selected_service and not is_appointment_lookup:
         schedule_request = any(term in text for term in (
@@ -480,6 +511,44 @@ async def assistant_message(payload: AssistantMessage):
             reply=f"Encontrei {len(appointments)} agendamento(s) fictício(s):\n" + "\n".join(lines),
             actions=[],
         )
+
+    if classified_intent == "marcar":
+        return AssistantReply(
+            intent="services",
+            reply="Entendi que você quer marcar um atendimento. Escolha se procura uma consulta ou um exame.",
+            actions=["Consultas", "Exames"],
+        )
+    if classified_intent == "remarcar":
+        return AssistantReply(
+            intent="reschedule",
+            reply="Entendi que você quer trocar a data ou o horário. Qual tipo de agendamento deseja remarcar?",
+            actions=["Preciso remarcar uma consulta", "Preciso remarcar um exame"],
+        )
+    if classified_intent == "cancelar":
+        return AssistantReply(
+            intent="cancel",
+            reply="Entendi. Qual tipo de agendamento você deseja cancelar?",
+            actions=["Quero cancelar uma consulta", "Quero cancelar um exame"],
+        )
+    if classified_intent == "resultado_exame":
+        return AssistantReply(
+            intent="other",
+            reply="Este protótipo não consulta laudos ou resultados clínicos. Para obter o resultado, entre em contato com a unidade onde o exame foi realizado.",
+            actions=["Exames", "Voltar ao menu anterior"],
+        )
+    if classified_intent == "fila":
+        return AssistantReply(
+            intent="other",
+            reply="A posição individual na fila não está integrada ao protótipo. O painel mostra apenas indicadores sintéticos de vagas liberadas e reaproveitadas.",
+            actions=["Serviços disponíveis", "Voltar ao menu anterior"],
+        )
+    if classified_intent == "vacina":
+        return AssistantReply(
+            intent="other",
+            reply="A disponibilidade de vacinas não está integrada a esta demonstração. Consulte sua unidade de saúde para obter a informação atualizada.",
+            actions=["Serviços disponíveis", "Voltar ao menu anterior"],
+        )
+
     if any(word in text for word in ("servico", "servicos", "especialidade", "ubs", "unidade de saude", "exame", "agendar", "consulta")):
         return AssistantReply(
             intent="services",
@@ -536,7 +605,7 @@ def _load_demo_appointments(
 ) -> list[dict]:
     """Load appointments belonging only to the allow-listed synthetic patients."""
     client = get_supabase_client()
-    patient_query = client.table("pacientes").select("id,codigo_sintetico")
+    patient_query = client.table("pacientes").select("id,codigo_sintetico,faixa_etaria,ocupacao")
     if patient_code:
         if patient_code not in _demo_patient_codes():
             raise ValueError("Código de paciente fictício inválido.")
@@ -547,21 +616,29 @@ def _load_demo_appointments(
     patient_ids = [row.get("id") for row in patient_rows if row.get("id") is not None]
     if not patient_ids:
         return []
+    patients_by_id = {row["id"]: row for row in patient_rows}
 
     response = (
         client.table("agendamentos")
         .select(
             "id,paciente_id,unidade_saude,especialidade,tipo_atendimento,"
-            "data_hora_consulta,status,risco_noshow_score,risco_noshow_nivel,antecedencia_dias"
+            "data_hora_consulta,data_criacao_agendamento,status,risco_noshow_score,"
+            "risco_noshow_nivel,antecedencia_dias"
         )
         .in_("paciente_id", patient_ids)
         .gte("data_hora_consulta", start.astimezone(timezone.utc).isoformat())
         .lte("data_hora_consulta", end.astimezone(timezone.utc).isoformat())
         .order("data_hora_consulta")
-        .limit(1000)
+        .limit(5000)
         .execute()
     )
-    return _normalize_supabase_rows(response.data, "agendamentos")
+    rows = _normalize_supabase_rows(response.data, "agendamentos")
+    for row in rows:
+        patient = patients_by_id.get(row.get("paciente_id"), {})
+        row["codigo_sintetico"] = patient.get("codigo_sintetico")
+        row["ocupacao"] = patient.get("ocupacao")
+        row["faixa_etaria"] = patient.get("faixa_etaria")
+    return rows
 
 
 def _load_demo_waitlist() -> list[dict]:
@@ -820,6 +897,67 @@ def _format_appointment_datetime(value: str) -> str:
     sao_paulo = timezone(timedelta(hours=-3))
     return appointment.astimezone(sao_paulo).strftime("%d/%m/%Y às %H:%M")
 
+
+def _model_specialty(value: str) -> str:
+    normalized = _normalize_text(value)
+    aliases = {
+        "clinica geral": "Clínica Geral",
+        "exames laboratorio": "Exames Laboratoriais",
+        "exames ultrassonografia": "Ultrassonografia",
+        "exames radiologia": "Raio-X",
+        "exames mamografia": "Mamografia",
+        "exames eletrocardiograma": "Eletrocardiograma",
+    }
+    return aliases.get(normalized, value)
+
+
+def _model_features_for_future_appointments(rows: list[dict], now: datetime) -> tuple[list[dict], list[dict]]:
+    """Build pipeline features from the existing synthetic Supabase records."""
+    sao_paulo = timezone(timedelta(hours=-3))
+    past_statuses = {"realizado", "falta", "cancelado", "remarcado"}
+    history: dict[int, list[dict]] = {}
+    future_rows = []
+    for row in rows:
+        appointment_at = _parse_datetime(row["data_hora_consulta"])
+        if appointment_at < now and row.get("status") in past_statuses:
+            history.setdefault(row["paciente_id"], []).append(row)
+        elif appointment_at >= now:
+            future_rows.append(row)
+
+    feature_rows = []
+    for row in future_rows:
+        appointment_at = _parse_datetime(row["data_hora_consulta"]).astimezone(sao_paulo)
+        lead_days = row.get("antecedencia_dias")
+        if lead_days is None:
+            created_value = row.get("data_criacao_agendamento")
+            created_at = _parse_datetime(created_value).astimezone(sao_paulo) if created_value else appointment_at
+            lead_days = max(0, (appointment_at - created_at).days)
+        patient_history = history.get(row["paciente_id"], [])
+        previous_misses = sum(item.get("status") == "falta" for item in patient_history)
+        previous_count = len(patient_history)
+        occupation = (row.get("ocupacao") or "Outra").strip().casefold()
+        occupations = {
+            "clt": "CLT",
+            "autonomo": "Autônomo/Informal",
+            "autônomo": "Autônomo/Informal",
+            "aposentado": "Aposentado",
+            "desempregado": "Desempregado",
+            "estudante": "Estudante",
+        }
+        weekday_labels = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+        feature_rows.append({
+            "antecedencia_dias": max(0, int(lead_days)),
+            "agendamentos_anteriores": previous_count,
+            "faltas_anteriores": previous_misses,
+            "taxa_faltas_hist": previous_misses / max(previous_count, 1),
+            "vinculo_trabalho": occupations.get(occupation, "Outra"),
+            "tipo_atendimento": row["tipo_atendimento"],
+            "especialidade": _model_specialty(row["especialidade"]),
+            "turno": "Manhã" if appointment_at.hour < 12 else "Tarde",
+            "dia_semana": weekday_labels[appointment_at.weekday()],
+        })
+    return future_rows, feature_rows
+
 @app.get("/api/dashboard/summary")
 def dashboard_summary():
     now = datetime.now(timezone.utc)
@@ -919,12 +1057,20 @@ def dashboard_summary():
 def demo_no_show_scores():
     now = datetime.now(timezone.utc)
     try:
-        rows = _load_demo_appointments(now, now + timedelta(days=90))
+        rows = _load_demo_appointments(now - timedelta(days=365), now + timedelta(days=90))
+        future_rows, model_features = _model_features_for_future_appointments(rows, now)
+        active_indexes = [
+            index for index, row in enumerate(future_rows)
+            if row.get("status") not in {"cancelado", "remarcado", "realizado", "falta"}
+        ]
+        active_features = [model_features[index] for index in active_indexes]
+        probabilities = predict_probabilities(active_features)
+        probability_by_index = dict(zip(active_indexes, probabilities))
     except Exception:
         logger.exception("Falha ao carregar dados fictícios de risco do Supabase")
         raise HTTPException(
             status_code=503,
-            detail="Não foi possível carregar os registros fictícios de risco do Supabase.",
+            detail="Não foi possível calcular o risco da demonstração. Confira as dependências do modelo e os dados do Supabase.",
         ) from None
 
     excluded_statuses = {"remarcado", "realizado", "falta"}
@@ -936,15 +1082,12 @@ def demo_no_show_scores():
         "cancelado": "Cancelado",
     }
     items = []
-    for row in rows:
+    for index, row in enumerate(future_rows):
         status = row.get("status")
         if status in excluded_statuses:
             continue
-        score = row.get("risco_noshow_score")
-        band = risk_labels.get(str(row.get("risco_noshow_nivel", "")).casefold())
-        if not band and score is not None:
-            numeric_score = float(score)
-            band = "elevada" if numeric_score >= 0.7 else "moderada" if numeric_score >= 0.4 else "baixa"
+        probability = probability_by_index.get(index)
+        band = risk_band(probability) if probability is not None else None
         if status == "cancelado":
             band = "não aplicável"
         elif not band:
@@ -959,6 +1102,7 @@ def demo_no_show_scores():
             "appointment_at": _format_appointment_datetime(row["data_hora_consulta"]),
             "days_before": max(0, (appointment_date - today).days),
             "risk_band": band,
+            "risk_probability": round(probability, 3) if probability is not None else None,
             "status": status or "pendente",
             "status_label": status_labels.get(status, "Marcado · pendente"),
             "demo": True,
@@ -976,9 +1120,29 @@ def demo_no_show_scores():
         }.get(item["risk_band"], "A classificar")
     return {
         "items": items[:100],
+        "model": {
+            "name": get_model_metrics()["modelo_escolhido"],
+            "auc_roc": get_model_metrics()["comparacao"][get_model_metrics()["modelo_escolhido"]]["auc_roc"],
+            "test_size": get_model_metrics()["n_teste"],
+            "validation_warning": "Métricas medidas na amostra sintética da pipeline; não validam desempenho em atendimentos reais.",
+        },
         "demo": True,
-        "warning": "Somente dados sintéticos TESTE-SCS. As faixas são demonstrativas, não previsões validadas.",
+        "warning": "Risco calculado pelo modelo treinado com dados sintéticos. Não usar para decisões de atendimento real.",
     }
+
+
+@app.get("/api/dashboard/pipeline")
+def pipeline_dashboard_summary():
+    backend_root = Path(__file__).resolve().parents[1]
+    snapshot_path = backend_root / "models" / "pipeline_dashboard.json"
+    try:
+        return json.loads(snapshot_path.read_text(encoding="utf-8"))
+    except Exception:
+        logger.exception("Falha ao carregar o resumo da simulação da pipeline")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível carregar o resumo sintético da simulação da pipeline.",
+        ) from None
 
 
 def _parse_datetime(value: str | datetime) -> datetime:

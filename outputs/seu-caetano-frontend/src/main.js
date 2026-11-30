@@ -224,8 +224,10 @@ async function loadServices() {
 async function loadRiskRows() {
   const body = document.querySelector("#view-risco tbody");
   const status = document.getElementById("risk-status");
+  const modelStatus = document.getElementById("risk-model-status");
   try {
-    const { items } = await apiRequest("/api/no-show/demo");
+    const { items, model } = await apiRequest("/api/no-show/demo");
+    modelStatus.textContent = `Modelo ${model.name.replaceAll("_", " ")} · AUC-ROC ${Number(model.auc_roc).toLocaleString("pt-BR", { maximumFractionDigits: 3 })} · amostra de teste: ${model.test_size.toLocaleString("pt-BR")}. Métricas da amostra sintética da pipeline, não validação clínica.`;
     body.replaceChildren(...items.map((item) => {
       const row = document.createElement("tr");
       const riskClass = item.status === "cancelado" ? "cancelled" : item.risk_band === "elevada" ? "high" : item.risk_band === "moderada" ? "med" : item.risk_band === "baixa" ? "low" : "pending";
@@ -246,17 +248,111 @@ async function loadRiskRows() {
         return cell;
       };
       row.append(badgeCell(item.status_label || "Marcado", item.status === "cancelado" ? "cancelled" : "pending"));
-      row.append(badgeCell(item.priority_label || "A classificar", riskClass));
+      const priority = item.risk_probability == null
+        ? item.priority_label || "A classificar"
+        : `${item.priority_label} · ${(item.risk_probability * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+      row.append(badgeCell(priority, riskClass));
       const actionCell = document.createElement("td");
       actionCell.textContent = suggestion;
       row.append(actionCell);
       return row;
     }));
-    status.textContent = `${items.length} agendamentos sintéticos ativos ou cancelados. Prioridade ordenada por risco demonstrativo; cancelados ficam ao final.`;
+    status.textContent = `${items.length} agendamentos sintéticos ativos ou cancelados, ordenados pelo risco calculado; cancelados ficam ao final.`;
   } catch (error) {
     status.textContent = "Não foi possível carregar a demonstração de risco. Verifique o backend.";
+    modelStatus.textContent = "O modelo não foi carregado. Confira se as dependências de Machine Learning foram instaladas no backend.";
     console.error(error);
   }
+}
+
+function renderComparisonChart(container, entries, labelKey) {
+  const values = entries.flatMap((entry) => [entry.absence_without_system_percent, entry.absence_with_system_percent]);
+  const max = Math.max(1, ...values);
+  container.replaceChildren(...entries.map((entry) => {
+    const row = document.createElement("div");
+    row.className = "sim-row";
+    const label = document.createElement("span");
+    label.className = "sim-label";
+    label.textContent = `${entry[labelKey]} · n=${entry.appointments.toLocaleString("pt-BR")}`;
+    const pair = document.createElement("div");
+    pair.className = "sim-pair";
+    [["Sem sistema", entry.absence_without_system_percent, "without"], ["Com sistema", entry.absence_with_system_percent, "with"]].forEach(([caption, value, color]) => {
+      const line = document.createElement("div");
+      line.className = "sim-line";
+      const name = document.createElement("span");
+      name.textContent = caption;
+      const track = document.createElement("div");
+      track.className = "sim-track";
+      track.setAttribute("role", "img");
+      track.setAttribute("aria-label", `${caption}: ${value}% de faltas`);
+      const fill = document.createElement("div");
+      fill.className = `sim-fill ${color}`;
+      fill.style.width = `${Math.max(0, Math.min(100, value / max * 100))}%`;
+      track.append(fill);
+      const metric = document.createElement("span");
+      metric.className = "sim-value";
+      metric.textContent = `${value}%`;
+      line.append(name, track, metric);
+      pair.append(line);
+    });
+    row.append(label, pair);
+    return row;
+  }));
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.className = "smallprint";
+    empty.textContent = "Sem linhas disponíveis na simulação.";
+    container.append(empty);
+  }
+}
+
+function renderPipelineDashboard(data) {
+  document.getElementById("sim-no-system").textContent = `${data.overall.absence_without_system_percent}%`;
+  document.getElementById("sim-with-system").textContent = `${data.overall.absence_with_system_percent}%`;
+  document.getElementById("sim-reduction").textContent = `${data.overall.relative_reduction_percent}%`;
+  document.getElementById("sim-reused").textContent = data.overall.reused_slots.toLocaleString("pt-BR");
+  renderComparisonChart(document.getElementById("pipeline-units-chart"), data.by_unit, "unit");
+  renderComparisonChart(document.getElementById("pipeline-specialties-chart"), data.by_specialty, "specialty");
+
+  const riskChart = document.getElementById("pipeline-risk-chart");
+  const maxRiskRate = Math.max(1, ...data.by_risk_band.map((item) => item.observed_absence_percent));
+  const riskLabels = { baixo: "Baixo", medio: "Médio", alto: "Alto" };
+  riskChart.replaceChildren(...data.by_risk_band.map((item) => {
+    const row = document.createElement("div");
+    row.className = "risk-band-row";
+    const label = document.createElement("span");
+    label.textContent = `${riskLabels[item.band] || item.band} · n=${item.appointments.toLocaleString("pt-BR")}`;
+    const track = document.createElement("div");
+    track.className = "sim-track";
+    const fill = document.createElement("div");
+    fill.className = "sim-fill without";
+    fill.style.width = `${Math.max(0, Math.min(100, item.observed_absence_percent / maxRiskRate * 100))}%`;
+    track.append(fill);
+    const value = document.createElement("strong");
+    value.textContent = `${item.observed_absence_percent}%`;
+    row.append(label, track, value);
+    return row;
+  }));
+
+  const reasons = document.getElementById("pipeline-reasons-chart");
+  const maxReason = Math.max(1, ...data.absence_reasons.map((item) => item.percent));
+  reasons.replaceChildren(...data.absence_reasons.map((item) => {
+    const row = document.createElement("div");
+    row.className = "reason-row";
+    const label = document.createElement("span");
+    label.textContent = `${item.reason} · n=${item.count.toLocaleString("pt-BR")}`;
+    const track = document.createElement("div");
+    track.className = "sim-track";
+    const fill = document.createElement("div");
+    fill.className = "sim-fill reason";
+    fill.style.width = `${Math.max(0, Math.min(100, item.percent / maxReason * 100))}%`;
+    track.append(fill);
+    const value = document.createElement("strong");
+    value.textContent = `${item.percent}%`;
+    row.append(label, track, value);
+    return row;
+  }));
+  document.getElementById("pipeline-status").textContent = `${data.source}. Período: ${data.simulation_period.join(" a ")}. ${data.overall.appointments.toLocaleString("pt-BR")} agendamentos simulados. ${data.warning}`;
 }
 
 async function loadDashboard() {
@@ -331,6 +427,13 @@ async function loadDashboard() {
       specialtyRows.append(row);
     }
     status.textContent = `${summary.warning} Janela: ${summary.period.label}.`;
+    try {
+      const pipeline = await apiRequest("/api/dashboard/pipeline");
+      renderPipelineDashboard(pipeline);
+    } catch (error) {
+      document.getElementById("pipeline-status").textContent = "Não foi possível carregar o cenário de impacto da pipeline.";
+      console.error(error);
+    }
   } catch (error) {
     status.textContent = "Não foi possível carregar os indicadores. Verifique se o backend está ativo.";
     console.error(error);

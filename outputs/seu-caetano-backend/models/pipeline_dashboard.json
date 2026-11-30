@@ -1,0 +1,201 @@
+{
+  "source": "Simulação sintética da pipeline entregue no seu-caetano.zip",
+  "simulation_period": [
+    "2026-05-31",
+    "2026-06-29"
+  ],
+  "overall": {
+    "appointments": 5034,
+    "absence_without_system_percent": 20.1,
+    "absence_with_system_percent": 14.4,
+    "relative_reduction_percent": 28.2,
+    "released_slots": 285,
+    "reused_slots": 175,
+    "reminders": 7640,
+    "confirmations": 634
+  },
+  "by_unit": [
+    {
+      "unit": "Centro de Especialidades",
+      "appointments": 1689,
+      "absence_without_system_percent": 21.3,
+      "absence_with_system_percent": 15.2,
+      "reused_slots": 52
+    },
+    {
+      "unit": "UBS Barcelona",
+      "appointments": 449,
+      "absence_without_system_percent": 18.5,
+      "absence_with_system_percent": 11.4,
+      "reused_slots": 24
+    },
+    {
+      "unit": "UBS Centro",
+      "appointments": 452,
+      "absence_without_system_percent": 17.9,
+      "absence_with_system_percent": 11.5,
+      "reused_slots": 19
+    },
+    {
+      "unit": "UBS Nova Gerty",
+      "appointments": 457,
+      "absence_without_system_percent": 19.5,
+      "absence_with_system_percent": 14.9,
+      "reused_slots": 15
+    },
+    {
+      "unit": "UBS Oswaldo Cruz",
+      "appointments": 498,
+      "absence_without_system_percent": 20.3,
+      "absence_with_system_percent": 14.9,
+      "reused_slots": 15
+    },
+    {
+      "unit": "UBS Prosperidade",
+      "appointments": 474,
+      "absence_without_system_percent": 21.5,
+      "absence_with_system_percent": 16.0,
+      "reused_slots": 20
+    },
+    {
+      "unit": "UBS Santa Maria",
+      "appointments": 538,
+      "absence_without_system_percent": 18.6,
+      "absence_with_system_percent": 13.9,
+      "reused_slots": 16
+    },
+    {
+      "unit": "UBS Santa Paula",
+      "appointments": 477,
+      "absence_without_system_percent": 19.7,
+      "absence_with_system_percent": 15.1,
+      "reused_slots": 14
+    }
+  ],
+  "by_specialty": [
+    {
+      "specialty": "Cardiologia",
+      "appointments": 609,
+      "absence_without_system_percent": 18.6,
+      "absence_with_system_percent": 13.0,
+      "reused_slots": 20
+    },
+    {
+      "specialty": "Clínica Geral",
+      "appointments": 604,
+      "absence_without_system_percent": 20.9,
+      "absence_with_system_percent": 14.6,
+      "reused_slots": 27
+    },
+    {
+      "specialty": "Dermatologia",
+      "appointments": 254,
+      "absence_without_system_percent": 24.4,
+      "absence_with_system_percent": 14.2,
+      "reused_slots": 13
+    },
+    {
+      "specialty": "Eletrocardiograma",
+      "appointments": 375,
+      "absence_without_system_percent": 19.7,
+      "absence_with_system_percent": 13.6,
+      "reused_slots": 16
+    },
+    {
+      "specialty": "Endocrinologia",
+      "appointments": 600,
+      "absence_without_system_percent": 17.8,
+      "absence_with_system_percent": 13.3,
+      "reused_slots": 14
+    },
+    {
+      "specialty": "Exames Laboratoriais",
+      "appointments": 344,
+      "absence_without_system_percent": 20.3,
+      "absence_with_system_percent": 14.5,
+      "reused_slots": 16
+    },
+    {
+      "specialty": "Ginecologia",
+      "appointments": 265,
+      "absence_without_system_percent": 21.1,
+      "absence_with_system_percent": 18.1,
+      "reused_slots": 4
+    },
+    {
+      "specialty": "Mamografia",
+      "appointments": 388,
+      "absence_without_system_percent": 23.2,
+      "absence_with_system_percent": 17.5,
+      "reused_slots": 12
+    },
+    {
+      "specialty": "Oftalmologia",
+      "appointments": 305,
+      "absence_without_system_percent": 19.7,
+      "absence_with_system_percent": 14.4,
+      "reused_slots": 6
+    },
+    {
+      "specialty": "Ortopedia",
+      "appointments": 600,
+      "absence_without_system_percent": 19.5,
+      "absence_with_system_percent": 13.8,
+      "reused_slots": 20
+    },
+    {
+      "specialty": "Raio-X",
+      "appointments": 353,
+      "absence_without_system_percent": 19.8,
+      "absence_with_system_percent": 13.9,
+      "reused_slots": 15
+    },
+    {
+      "specialty": "Ultrassonografia",
+      "appointments": 337,
+      "absence_without_system_percent": 19.3,
+      "absence_with_system_percent": 14.5,
+      "reused_slots": 12
+    }
+  ],
+  "by_risk_band": [
+    {
+      "band": "alto",
+      "appointments": 700,
+      "observed_absence_percent": 42.7
+    },
+    {
+      "band": "baixo",
+      "appointments": 2970,
+      "observed_absence_percent": 11.6
+    },
+    {
+      "band": "medio",
+      "appointments": 1364,
+      "observed_absence_percent": 26.9
+    }
+  ],
+  "absence_reasons": [
+    {
+      "reason": "Trabalho",
+      "count": 2176,
+      "percent": 54.5
+    },
+    {
+      "reason": "Doença ou imprevisto",
+      "count": 1208,
+      "percent": 30.3
+    },
+    {
+      "reason": "Marcado com muita antecedência",
+      "count": 349,
+      "percent": 8.7
+    },
+    {
+      "reason": "Melhorou",
+      "count": 257,
+      "percent": 6.4
+    }
+  ],
+  "warning": "Estimativa de uma simulação sintética com hipóteses declaradas; não é resultado observado nem previsão validada em serviço real."
+}

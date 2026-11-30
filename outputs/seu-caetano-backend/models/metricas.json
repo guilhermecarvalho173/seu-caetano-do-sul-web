@@ -1,0 +1,67 @@
+{
+  "modelo_escolhido": "regressao_logistica",
+  "criterio": "maior AUC-ROC no conjunto de teste",
+  "corte_temporal": "2026-05-30",
+  "n_treino": 14966,
+  "n_teste": 5034,
+  "taxa_falta_teste": 0.2006,
+  "comparacao": {
+    "regressao_logistica": {
+      "auc_roc": 0.7113,
+      "auc_pr": 0.3896,
+      "brier": 0.1449,
+      "precisao@0.35": 0.4263,
+      "recall@0.35": 0.295,
+      "f1@0.35": 0.3487,
+      "matriz_confusao": {
+        "vp": 298,
+        "fp": 401,
+        "fn": 712,
+        "vn": 3623
+      }
+    },
+    "rede_neural_mlp": {
+      "auc_roc": 0.7087,
+      "auc_pr": 0.3847,
+      "brier": 0.1455,
+      "precisao@0.35": 0.4292,
+      "recall@0.35": 0.2941,
+      "f1@0.35": 0.349,
+      "matriz_confusao": {
+        "vp": 297,
+        "fp": 395,
+        "fn": 713,
+        "vn": 3629
+      }
+    }
+  },
+  "limiares_faixa_risco": {
+    "medio": 0.2,
+    "alto": 0.35
+  },
+  "faixas_no_teste": {
+    "alto": {
+      "agendamentos": 699,
+      "taxa_falta_real": 0.4263
+    },
+    "baixo": {
+      "agendamentos": 2970,
+      "taxa_falta_real": 0.1158
+    },
+    "medio": {
+      "agendamentos": 1365,
+      "taxa_falta_real": 0.2696
+    }
+  },
+  "importancia_variaveis": {
+    "vinculo_trabalho": 0.1311,
+    "taxa_faltas_hist": 0.0276,
+    "antecedencia_dias": 0.0246,
+    "tipo_atendimento": 0.0071,
+    "turno": 0.0026,
+    "agendamentos_anteriores": 0.002,
+    "faltas_anteriores": 0.002,
+    "especialidade": 0.001,
+    "dia_semana": 0.0007
+  }
+}

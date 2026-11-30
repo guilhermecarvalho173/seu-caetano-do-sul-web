@@ -366,7 +366,40 @@ function setupPipelineAttendance() {
   input.placeholder = "Escreva aqui o que você precisa";
   article.querySelector(".chat-actions").replaceChildren();
   const sidebar = document.querySelector("#view-cidadao .grid.cols > aside");
-  sidebar.innerHTML = `<h3>Acessibilidade</h3><p class="sub">Recursos e orientações para usar o atendimento</p><ul><li>Funciona só com o teclado: <strong>Tab</strong> para navegar, <strong>Enter</strong> para enviar.</li><li>Compatível com leitores de tela (NVDA, VoiceOver, TalkBack).</li><li>Letras maiores, alto contraste e conteúdo que se reorganiza com zoom de 200% (reflow).</li><li><strong>VLibras</strong> para tradução em Libras e <strong>Ouvir resposta</strong> para escutar o texto.</li><li>Linguagem simples. A qualquer momento você pode pedir para falar com uma pessoa.</li><li>Diretrizes de referência: WCAG 2.2 nível AA e eMAG 3.1.</li></ul><p class="smallprint">A disponibilidade real depende dos sistemas oficiais autorizados.</p>`;
+  sidebar.innerHTML = `<h3>Acessibilidade</h3><ul><li>Funciona só com o teclado: <strong>Tab</strong> para navegar, <strong>Enter</strong> para enviar.</li><li>Compatível com leitores de tela (NVDA, VoiceOver, TalkBack).</li><li>Letras maiores, alto contraste e conteúdo que se reorganiza com zoom de 200% (reflow).</li><li><strong>VLibras</strong> para tradução em Libras e <strong>Ouvir resposta</strong> para escutar o texto.</li><li>Linguagem simples. A qualquer momento você pode pedir para falar com uma pessoa.</li><li>Diretrizes de referência: WCAG 2.2 nível AA e eMAG 3.1.</li></ul>`;
+  const codeList = document.getElementById("demo-code-list");
+  document.getElementById("load-demo-codes").addEventListener("click", async () => {
+    const loadButton = document.getElementById("load-demo-codes");
+    loadButton.disabled = true;
+    codeList.textContent = "Carregando agendamentos...";
+    try {
+      const result = await apiRequest("/api/demo/appointments");
+      codeList.replaceChildren();
+      if (!result.items.length) {
+        codeList.textContent = "Não há agendamentos fictícios ativos para este paciente de demonstração.";
+        return;
+      }
+      const list = document.createElement("ul");
+      list.className = "demo-code-items";
+      for (const item of result.items) {
+        const row = document.createElement("li");
+        const code = document.createElement("strong");
+        code.className = "demo-code";
+        code.textContent = item.code;
+        const date = new Date(item.appointment_at);
+        const when = Number.isNaN(date.getTime()) ? item.appointment_at : new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(date);
+        const detail = document.createElement("span");
+        detail.textContent = `${when} · ${item.specialty} · ${item.unit} · ${item.status}`;
+        row.append(code, detail);
+        list.append(row);
+      }
+      codeList.append(list);
+    } catch (error) {
+      codeList.textContent = error.message || "Não foi possível carregar os códigos fictícios.";
+    } finally {
+      loadButton.disabled = false;
+    }
+  });
   const toolbar = document.createElement("div");
   toolbar.className = "accessibility-tools";
   toolbar.innerHTML = `<label><input id="large-text" type="checkbox"> Letras maiores</label><label><input id="high-contrast" type="checkbox"> Alto contraste</label><button id="speak-last" class="btn secondary" type="button">🔊 Ouvir resposta</button>`;
@@ -380,7 +413,7 @@ function setupPipelineAttendance() {
   booking.id = "booking-flow";
   booking.className = "booking-flow card";
   booking.hidden = true;
-  booking.innerHTML = `<h3>Marcar atendimento</h3><p class="sub">Escolha o atendimento, a unidade e o período. A disponibilidade vem dos horários fictícios do Supabase.</p><p id="booking-code-prompt" class="notice" hidden>Digite o código do agendamento na conversa acima. Depois vou carregar as unidades e horários para esse atendimento.</p><form id="booking-form" class="pipeline-form"><label id="booking-kind-label">O que você precisa?<select name="kind"><option value="clinica-geral|primeira_consulta">Consulta com clínico geral · primeira consulta</option><option value="clinica-geral|retorno">Consulta com clínico geral · retorno</option><option value="pediatria|primeira_consulta">Pediatria</option><option value="ginecologia|primeira_consulta">Ginecologia</option><option value="cardiologia|primeira_consulta">Cardiologia</option><option value="ortopedia|primeira_consulta">Ortopedia</option><option value="oftalmologia|primeira_consulta">Oftalmologia</option><option value="dermatologia|primeira_consulta">Dermatologia</option><option value="odontologia|primeira_consulta">Odontologia</option><option value="fisioterapia|primeira_consulta">Fisioterapia</option><option value="laboratorio|exame">Exames de laboratório</option><option value="ultrassonografia|exame">Ultrassonografia</option><option value="radiologia|exame">Radiologia</option><option value="mamografia|exame">Mamografia</option><option value="eletrocardiograma|exame">Eletrocardiograma</option></select></label><label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label><label id="booking-work-field">Você trabalha em horário comercial?<select name="works"><option>Sim</option><option>Não</option><option>Prefiro não dizer</option></select></label><fieldset><legend>Melhor período</legend><label><input type="radio" name="period" value="Manhã"> Manhã</label><label><input type="radio" name="period" value="Tarde"> Tarde</label><label><input type="radio" name="period" value="Depois das 17h ou sábado" checked> Depois das 17h ou sábado</label></fieldset><label class="checkbox-label"><input type="checkbox" name="family"> Enviar os lembretes também para um familiar ou cuidador</label><p class="smallprint">Esta demonstração apenas registra a opção. Não envia WhatsApp nem SMS.</p><div class="row"><button id="booking-search" class="btn secondary" type="button">Ver horários</button></div><div id="booking-slots" class="booking-slots" role="radiogroup" aria-label="Horários disponíveis"></div><button id="booking-confirm" class="btn primary" type="submit" disabled>Confirmar agendamento</button><p id="booking-status" class="smallprint" role="status"></p></form>`;
+  booking.innerHTML = `<h3>Marcar atendimento</h3><p class="sub">Escolha o atendimento, a unidade e o período.</p><p id="booking-code-prompt" class="notice" hidden>Digite o código do agendamento na conversa acima. Depois vou carregar as unidades e horários para esse atendimento.</p><form id="booking-form" class="pipeline-form"><label id="booking-kind-label">O que você precisa?<select name="kind"><option value="clinica-geral|primeira_consulta">Consulta com clínico geral · primeira consulta</option><option value="clinica-geral|retorno">Consulta com clínico geral · retorno</option><option value="pediatria|primeira_consulta">Pediatria</option><option value="ginecologia|primeira_consulta">Ginecologia</option><option value="cardiologia|primeira_consulta">Cardiologia</option><option value="ortopedia|primeira_consulta">Ortopedia</option><option value="oftalmologia|primeira_consulta">Oftalmologia</option><option value="dermatologia|primeira_consulta">Dermatologia</option><option value="odontologia|primeira_consulta">Odontologia</option><option value="fisioterapia|primeira_consulta">Fisioterapia</option><option value="laboratorio|exame">Exames de laboratório</option><option value="ultrassonografia|exame">Ultrassonografia</option><option value="radiologia|exame">Radiologia</option><option value="mamografia|exame">Mamografia</option><option value="eletrocardiograma|exame">Eletrocardiograma</option></select></label><label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label><label id="booking-work-field">Você trabalha em horário comercial?<select name="works"><option>Sim</option><option>Não</option><option>Prefiro não dizer</option></select></label><fieldset><legend>Melhor período</legend><label><input type="radio" name="period" value="Manhã"> Manhã</label><label><input type="radio" name="period" value="Tarde"> Tarde</label><label><input type="radio" name="period" value="Depois das 17h ou sábado" checked> Depois das 17h ou sábado</label></fieldset><label class="checkbox-label"><input type="checkbox" name="family"> Enviar os lembretes também para um familiar ou cuidador</label><p class="smallprint">Esta demonstração apenas registra a opção. Não envia WhatsApp nem SMS.</p><div class="row"><button id="booking-search" class="btn secondary" type="button">Ver horários</button></div><div id="booking-slots" class="booking-slots" role="radiogroup" aria-label="Horários disponíveis"></div><button id="booking-confirm" class="btn primary" type="submit" disabled>Confirmar agendamento</button><p id="booking-status" class="smallprint" role="status"></p></form>`;
   article.querySelector(".chat-actions").after(booking);
 
   const root = document.createElement("div");

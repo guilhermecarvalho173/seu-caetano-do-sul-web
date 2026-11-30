@@ -171,6 +171,38 @@ def check_supabase_read_access():
         "demo_slots_found": len(slots),
     }
 
+@app.get("/api/demo/appointments")
+def list_demo_appointment_codes():
+    """List safe, synthetic appointment details and chat codes for the demo patient."""
+    now = datetime.now(timezone.utc)
+    try:
+        rows = _load_demo_appointments(
+            now - timedelta(days=1), now + timedelta(days=365),
+            N8N_CHAT_TEST_PATIENT_CODE,
+        )
+    except Exception:
+        logger.exception("Falha ao listar códigos sintéticos de agendamento")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível consultar os agendamentos fictícios no Supabase.",
+        ) from None
+    closed_statuses = {"cancelado", "remarcado", "realizado", "falta"}
+    items = []
+    for row in rows:
+        if row.get("status") in closed_statuses:
+            continue
+        appointment_id = int(row["id"])
+        items.append({
+            "code": f"F{appointment_id:04d}",
+            "appointment_type": row.get("tipo_atendimento"),
+            "specialty": row.get("especialidade"),
+            "unit": row.get("unidade_saude"),
+            "appointment_at": row.get("data_hora_consulta"),
+            "status": row.get("status") or "pendente",
+        })
+    items.sort(key=lambda item: item["appointment_at"] or "")
+    return {"items": items, "demo": True}
+
 @app.get("/api/services")
 def get_services():
     return {"items": SERVICES, "demo": True}
@@ -820,9 +852,16 @@ def _find_demo_appointment_by_code(
     if not match:
         return None
     appointment_id = int(match.group(1))
-    for row in _get_demo_appointments(patient_code):
+    now = datetime.now(timezone.utc)
+    rows = _load_demo_appointments(
+        now - timedelta(days=1), now + timedelta(days=365),
+        patient_code, appointment_id,
+    )
+    for row in rows:
         if int(row["id"]) != appointment_id:
             continue
+        if row.get("status") in {"cancelado", "remarcado", "realizado", "falta"}:
+            return None
         if requested_type == "exame" and row.get("tipo_atendimento") != "exame":
             return None
         if requested_type == "consulta" and row.get("tipo_atendimento") == "exame":
@@ -850,7 +889,8 @@ def _demo_patient_codes() -> set[str]:
 
 
 def _load_demo_appointments(
-    start: datetime, end: datetime, patient_code: str | None = None
+    start: datetime, end: datetime, patient_code: str | None = None,
+    appointment_id: int | None = None,
 ) -> list[dict]:
     """Load appointments belonging only to the allow-listed synthetic patients."""
     client = get_supabase_client()
@@ -867,7 +907,7 @@ def _load_demo_appointments(
         return []
     patients_by_id = {row["id"]: row for row in patient_rows}
 
-    response = (
+    appointment_query = (
         client.table("agendamentos")
         .select(
             "id,paciente_id,unidade_saude,especialidade,tipo_atendimento,"
@@ -878,9 +918,11 @@ def _load_demo_appointments(
         .gte("data_hora_consulta", start.astimezone(timezone.utc).isoformat())
         .lte("data_hora_consulta", end.astimezone(timezone.utc).isoformat())
         .order("data_hora_consulta")
-        .limit(5000)
-        .execute()
+        .limit(1 if appointment_id is not None else 5000)
     )
+    if appointment_id is not None:
+        appointment_query = appointment_query.eq("id", appointment_id)
+    response = appointment_query.execute()
     rows = _normalize_supabase_rows(response.data, "agendamentos")
     for row in rows:
         patient = patients_by_id.get(row.get("paciente_id"), {})

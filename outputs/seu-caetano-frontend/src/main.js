@@ -181,6 +181,8 @@ async function requestAssistant(text, displayText = text) {
       if (isRescheduling) {
         document.getElementById("booking-specialty-label").hidden = true;
         document.getElementById("booking-exam-label").hidden = true;
+        document.querySelector('#booking-form select[name="return_specialty"]').disabled = true;
+        document.querySelector('#booking-form select[name="exam_service"]').disabled = true;
         bookingKind.value = `${bookingContext.service_id}|${bookingContext.appointment_type}`;
         bookingKind.replaceChildren(new Option(
           bookingContext.specialty || bookingKind.selectedOptions[0]?.text || "Atendimento selecionado",
@@ -456,7 +458,7 @@ function setupPipelineAttendance() {
         <option value="__exam__">Exame (com pedido médico)</option>
         <option value="__return__">Retorno</option>
       </select></label>
-      <label id="booking-specialty-label" hidden>Especialidade do retorno<select name="return_specialty">
+      <label id="booking-specialty-label" hidden>Especialidade<select name="return_specialty" disabled>
         <option value="" selected disabled>Selecione uma especialidade</option>
         <option value="clinica-geral|retorno">Clínico geral</option>
         <option value="pediatria|retorno">Pediatria</option>
@@ -468,7 +470,7 @@ function setupPipelineAttendance() {
         <option value="odontologia|retorno">Odontologia</option>
         <option value="fisioterapia|retorno">Fisioterapia</option>
       </select></label>
-      <label id="booking-exam-label" hidden>Exame solicitado no pedido médico<select name="exam_service">
+      <label id="booking-exam-label" hidden>Exame solicitado no pedido médico<select name="exam_service" disabled>
         <option value="" selected disabled>Selecione o exame</option>
         <option value="laboratorio|exame">Exames de laboratório</option>
         <option value="ultrassonografia|exame">Ultrassonografia</option>
@@ -580,6 +582,8 @@ function setupPipelineAttendance() {
     const isExam = kind.value === "__exam__";
     document.getElementById("booking-specialty-label").hidden = !isReturn;
     document.getElementById("booking-exam-label").hidden = !isExam;
+    returnSpecialty.disabled = !isReturn;
+    examService.disabled = !isExam;
     loadUnits();
   });
   returnSpecialty.addEventListener("change", loadUnits);

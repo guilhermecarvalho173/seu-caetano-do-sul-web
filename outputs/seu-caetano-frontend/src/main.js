@@ -326,7 +326,7 @@ function setupRiskPage() {
   panel.innerHTML = `
     <div class="grid cols">
       <article class="card">
-        <h3>Cálculo de risco de falta de um agendamento</h3>
+        <h3>Cálculo de risco de falta em um agendamento</h3>
         <p class="sub">Uso demonstrativo. O risco serve para oferecer mais apoio a quem tem maior chance de faltar; nunca retira vaga nem prioridade.</p>
         <form id="risk-form" class="pipeline-form">
           <label>Vínculo de trabalho<select name="vinculo_trabalho"><option>CLT</option><option>Autônomo/Informal</option><option>Desempregado</option><option>Aposentado</option><option>Estudante</option></select></label>

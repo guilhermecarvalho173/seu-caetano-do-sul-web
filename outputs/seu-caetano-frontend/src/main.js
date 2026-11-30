@@ -785,11 +785,18 @@ document.getElementById("voice").addEventListener("click", () => {
   }
   const recognition = new Recognition();
   recognition.lang = "pt-BR";
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  let submitted = false;
   recognition.onstart = () => { status.textContent = "Ouvindo. Fale sua solicitação."; };
   recognition.onresult = (event) => {
-    input.value = event.results[0][0].transcript;
-    status.textContent = "Texto reconhecido. Revise e envie quando quiser.";
-    input.focus();
+    if (submitted || !event.results[0].isFinal) return;
+    const transcript = event.results[0][0].transcript.trim();
+    if (!transcript) return;
+    submitted = true;
+    input.value = transcript;
+    status.textContent = "Enviando sua solicitação...";
+    document.getElementById("send").click();
   };
   recognition.onerror = () => { status.textContent = "Não foi possível reconhecer a fala. Você pode digitar sua solicitação."; };
   recognition.onend = () => {

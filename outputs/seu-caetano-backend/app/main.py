@@ -39,7 +39,7 @@ app.add_middleware(
 )
 
 SERVICES = [
-    {"id": "clinica-geral", "name": "Clínica geral", "description": "Atendimento inicial para orientações e cuidados de saúde."},
+    {"id": "clinica-geral", "name": "Clínico geral", "description": "Atendimento inicial para orientações e cuidados de saúde."},
     {"id": "pediatria", "name": "Pediatria", "description": "Atendimento de saúde para crianças e adolescentes."},
     {"id": "ginecologia", "name": "Ginecologia", "description": "Cuidados de saúde ginecológica e acompanhamento."},
     {"id": "cardiologia", "name": "Cardiologia", "description": "Avaliação e acompanhamento da saúde do coração."},
@@ -195,7 +195,7 @@ def list_demo_appointment_codes():
         items.append({
             "code": f"F{appointment_id:04d}",
             "appointment_type": row.get("tipo_atendimento"),
-            "specialty": row.get("especialidade"),
+            "specialty": _display_specialty(row.get("especialidade")),
             "unit": row.get("unidade_saude"),
             "appointment_at": row.get("data_hora_consulta"),
             "status": row.get("status") or "pendente",
@@ -433,7 +433,7 @@ async def assistant_message(payload: AssistantMessage):
         )
         return AssistantReply(
             intent="reschedule" if previous_id else "services",
-            reply=(f"Agendamento fictício {action_word} com sucesso: {result['specialty']}, "
+            reply=(f"Agendamento fictício {action_word} com sucesso: {_display_specialty(result['specialty'])}, "
                    f"{result['unit']}, {_format_appointment_datetime(result['appointment_at'])}. "
                    f"Agendamento {appointment_number} salvo somente na base de demonstração."),
             actions=[AssistantAction(label="Voltar ao menu anterior", value="[[back]]")],
@@ -486,7 +486,7 @@ async def assistant_message(payload: AssistantMessage):
         return AssistantReply(
             intent="cancel",
             reply=(f"Confirme o cancelamento de {appointment_number} (código {fake_code.upper()}): "
-                   f"{appointment['especialidade']} em {_format_appointment_datetime(appointment['data_hora_consulta'])}, "
+                   f"{_display_specialty(appointment['especialidade'])} em {_format_appointment_datetime(appointment['data_hora_consulta'])}, "
                    f"na unidade {appointment['unidade_saude']}?"),
             actions=[AssistantAction(
                 label="Confirmar cancelamento",
@@ -582,7 +582,7 @@ async def assistant_message(payload: AssistantMessage):
             )
         return AssistantReply(
             intent="booking",
-            reply=(f"Vamos remarcar {appointment['especialidade']} ({_appointment_type_label(appointment['tipo_atendimento'])}), "
+            reply=(f"Vamos remarcar {_display_specialty(appointment['especialidade'])} ({_appointment_type_label(appointment['tipo_atendimento'])}), "
                    f"atualmente em {_format_appointment_datetime(appointment['data_hora_consulta'])} "
                    f"na unidade {appointment['unidade_saude']}. Escolha a nova unidade e o horário no formulário."),
             actions=[],
@@ -590,7 +590,7 @@ async def assistant_message(payload: AssistantMessage):
                 "previous_appointment_id": int(appointment["id"]),
                 "service_id": service["id"],
                 "appointment_type": appointment["tipo_atendimento"],
-                "specialty": appointment["especialidade"],
+                "specialty": _display_specialty(appointment["especialidade"]),
                 "unit": appointment["unidade_saude"],
                 "appointment_at": _format_appointment_datetime(appointment["data_hora_consulta"]),
                 "code": fake_code.upper(),
@@ -1268,6 +1268,7 @@ def _model_specialty(value: str) -> str:
     normalized = _normalize_text(value).replace("-", " ")
     aliases = {
         "clinica geral": "Clínica Geral",
+        "clinico geral": "Clínica Geral",
         "exames laboratorio": "Exames Laboratoriais",
         "exames laboratoriais": "Exames Laboratoriais",
         "exames ultrassonografia": "Ultrassonografia",
@@ -1277,6 +1278,15 @@ def _model_specialty(value: str) -> str:
         "exames eletrocardiograma": "Eletrocardiograma",
     }
     return aliases.get(normalized, value)
+
+
+def _display_specialty(value: str | None) -> str | None:
+    """Normalize specialty labels shown in the web app without changing DB values."""
+    if value is None:
+        return None
+    if _normalize_text(value).replace("-", " ") == "clinica geral":
+        return "Clínico geral"
+    return value
 
 
 def _model_features_for_future_appointments(rows: list[dict], now: datetime) -> tuple[list[dict], list[dict]]:
@@ -1389,7 +1399,7 @@ def dashboard_summary():
         )
         outcomes = counts["realizado"] + counts["falta"]
         by_specialty_rows.append({
-            "specialty": specialty,
+            "specialty": _display_specialty(specialty),
             "absence_percent": round(counts["falta"] / outcomes * 100, 1) if outcomes else 0,
             "attendance_percent": round(counts["realizado"] / outcomes * 100, 1) if outcomes else 0,
             "cancellation_percent": round(counts["cancelado"] / counts["total"] * 100, 1) if counts["total"] else 0,
@@ -1470,7 +1480,7 @@ def demo_no_show_scores():
         items.append({
             "appointment_code": "",
             "unit": row["unidade_saude"],
-            "specialty": row["especialidade"],
+            "specialty": _display_specialty(row["especialidade"]),
             "appointment_type": row["tipo_atendimento"],
             "appointment_at": _format_appointment_datetime(row["data_hora_consulta"]),
             "days_before": max(0, (appointment_date - today).days),

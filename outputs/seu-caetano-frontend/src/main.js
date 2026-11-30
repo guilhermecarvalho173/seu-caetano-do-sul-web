@@ -20,6 +20,7 @@ let requestInFlight = false;
 let pendingCodeAction = null;
 let pendingAppointmentType = null;
 let bookingContext = null;
+let rescheduleAwaitingCode = false;
 let standardKindOptions = [];
 
 function setChatBusy(busy) {
@@ -162,8 +163,14 @@ async function requestAssistant(text, displayText = text) {
       pendingAppointmentType = null;
     }
     if (result.intent === "booking") {
+      rescheduleAwaitingCode = false;
       bookingContext = result.context?.reschedule || result.context?.booking || null;
       const booking = document.getElementById("booking-flow");
+      const bookingForm = document.getElementById("booking-form");
+      const codePrompt = document.getElementById("booking-code-prompt");
+      booking.classList.remove("reschedule-pending");
+      codePrompt.hidden = true;
+      bookingForm.hidden = false;
       const requestText = displayText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
       const bookingKind = document.querySelector('#booking-form select[name="kind"]');
       const kindLabel = document.getElementById("booking-kind-label");
@@ -187,6 +194,18 @@ async function requestAssistant(text, displayText = text) {
         else bookingKind.value = "clinica-geral|primeira_consulta";
       }
       bookingKind.dispatchEvent(new Event("change"));
+      booking.hidden = false;
+      booking.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    if (result.intent === "reschedule" && /código do agendamento/i.test(result.reply)) {
+      rescheduleAwaitingCode = true;
+      bookingContext = null;
+      const booking = document.getElementById("booking-flow");
+      booking.classList.add("reschedule-pending");
+      document.getElementById("booking-code-prompt").hidden = false;
+      document.getElementById("booking-form").hidden = true;
+      document.getElementById("booking-work-field").hidden = true;
+      document.getElementById("booking-kind-label").firstChild.textContent = "Escolha a opção de reagendamento";
       booking.hidden = false;
       booking.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -231,6 +250,16 @@ async function handleAction(label) {
   if (requestInFlight) return;
   const action = normalizeAction(label);
   if (action?.value === "[[back]]" || action?.label === "Voltar ao menu anterior") {
+    if (rescheduleAwaitingCode) {
+      document.getElementById("booking-flow").hidden = true;
+      document.getElementById("booking-flow").classList.remove("reschedule-pending");
+      document.getElementById("booking-code-prompt").hidden = true;
+      document.getElementById("booking-form").hidden = false;
+      document.getElementById("booking-work-field").hidden = false;
+      rescheduleAwaitingCode = false;
+      pendingCodeAction = null;
+      pendingAppointmentType = null;
+    }
     beginChatSession();
     const previousMenu = menuHistory.pop() || rootMenu;
     bubble(action.label, "user");
@@ -354,7 +383,7 @@ function setupPipelineAttendance() {
   booking.id = "booking-flow";
   booking.className = "booking-flow card";
   booking.hidden = true;
-  booking.innerHTML = `<h3>Marcar atendimento</h3><p class="sub">Escolha o atendimento, a unidade e o período. A disponibilidade vem dos horários fictícios do Supabase.</p><form id="booking-form" class="pipeline-form"><label id="booking-kind-label">O que você precisa?<select name="kind"><option value="clinica-geral|primeira_consulta">Consulta com clínico geral · primeira consulta</option><option value="clinica-geral|retorno">Consulta com clínico geral · retorno</option><option value="pediatria|primeira_consulta">Pediatria</option><option value="ginecologia|primeira_consulta">Ginecologia</option><option value="cardiologia|primeira_consulta">Cardiologia</option><option value="ortopedia|primeira_consulta">Ortopedia</option><option value="oftalmologia|primeira_consulta">Oftalmologia</option><option value="dermatologia|primeira_consulta">Dermatologia</option><option value="odontologia|primeira_consulta">Odontologia</option><option value="fisioterapia|primeira_consulta">Fisioterapia</option><option value="laboratorio|exame">Exames de laboratório</option><option value="ultrassonografia|exame">Ultrassonografia</option><option value="radiologia|exame">Radiologia</option><option value="mamografia|exame">Mamografia</option><option value="eletrocardiograma|exame">Eletrocardiograma</option></select></label><label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label><label id="booking-work-field">Você trabalha em horário comercial?<select name="works"><option>Sim</option><option>Não</option><option>Prefiro não dizer</option></select></label><fieldset><legend>Melhor período</legend><label><input type="radio" name="period" value="Manhã"> Manhã</label><label><input type="radio" name="period" value="Tarde"> Tarde</label><label><input type="radio" name="period" value="Depois das 17h ou sábado" checked> Depois das 17h ou sábado</label></fieldset><label class="checkbox-label"><input type="checkbox" name="family"> Enviar os lembretes também para um familiar ou cuidador</label><p class="smallprint">Esta demonstração apenas registra a opção. Não envia WhatsApp nem SMS.</p><div class="row"><button id="booking-search" class="btn secondary" type="button">Ver horários</button></div><div id="booking-slots" class="booking-slots" role="radiogroup" aria-label="Horários disponíveis"></div><button id="booking-confirm" class="btn primary" type="submit" disabled>Confirmar agendamento</button><p id="booking-status" class="smallprint" role="status"></p></form>`;
+  booking.innerHTML = `<h3>Marcar atendimento</h3><p class="sub">Escolha o atendimento, a unidade e o período. A disponibilidade vem dos horários fictícios do Supabase.</p><p id="booking-code-prompt" class="notice" hidden>Digite o código do agendamento na conversa acima. Depois vou carregar as unidades e horários para esse atendimento.</p><form id="booking-form" class="pipeline-form"><label id="booking-kind-label">O que você precisa?<select name="kind"><option value="clinica-geral|primeira_consulta">Consulta com clínico geral · primeira consulta</option><option value="clinica-geral|retorno">Consulta com clínico geral · retorno</option><option value="pediatria|primeira_consulta">Pediatria</option><option value="ginecologia|primeira_consulta">Ginecologia</option><option value="cardiologia|primeira_consulta">Cardiologia</option><option value="ortopedia|primeira_consulta">Ortopedia</option><option value="oftalmologia|primeira_consulta">Oftalmologia</option><option value="dermatologia|primeira_consulta">Dermatologia</option><option value="odontologia|primeira_consulta">Odontologia</option><option value="fisioterapia|primeira_consulta">Fisioterapia</option><option value="laboratorio|exame">Exames de laboratório</option><option value="ultrassonografia|exame">Ultrassonografia</option><option value="radiologia|exame">Radiologia</option><option value="mamografia|exame">Mamografia</option><option value="eletrocardiograma|exame">Eletrocardiograma</option></select></label><label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label><label id="booking-work-field">Você trabalha em horário comercial?<select name="works"><option>Sim</option><option>Não</option><option>Prefiro não dizer</option></select></label><fieldset><legend>Melhor período</legend><label><input type="radio" name="period" value="Manhã"> Manhã</label><label><input type="radio" name="period" value="Tarde"> Tarde</label><label><input type="radio" name="period" value="Depois das 17h ou sábado" checked> Depois das 17h ou sábado</label></fieldset><label class="checkbox-label"><input type="checkbox" name="family"> Enviar os lembretes também para um familiar ou cuidador</label><p class="smallprint">Esta demonstração apenas registra a opção. Não envia WhatsApp nem SMS.</p><div class="row"><button id="booking-search" class="btn secondary" type="button">Ver horários</button></div><div id="booking-slots" class="booking-slots" role="radiogroup" aria-label="Horários disponíveis"></div><button id="booking-confirm" class="btn primary" type="submit" disabled>Confirmar agendamento</button><p id="booking-status" class="smallprint" role="status"></p></form>`;
   article.querySelector(".chat-actions").after(booking);
 
   const root = document.createElement("div");

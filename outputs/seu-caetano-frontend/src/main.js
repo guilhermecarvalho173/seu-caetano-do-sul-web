@@ -381,44 +381,70 @@ function setupPipelineAttendance() {
   const form = document.getElementById("booking-form");
   const kind = form.elements.kind;
   const units = form.elements.unit;
+  const searchButton = document.getElementById("booking-search");
   const period = () => form.elements.period.value;
   const serviceAndType = () => {
     const [service_id, appointment_type] = kind.value.split("|");
     return { service_id, appointment_type };
   };
   standardKindOptions = [...kind.options].map((option) => new Option(option.text, option.value));
+  let unitsRequestId = 0;
   const resetSlots = (message = "") => {
     document.getElementById("booking-slots").replaceChildren();
     document.getElementById("booking-confirm").disabled = true;
     document.getElementById("booking-status").textContent = message;
   };
   const loadUnits = async () => {
-    resetSlots();
+    const requestId = ++unitsRequestId;
+    resetSlots("Carregando unidades disponíveis...");
+    searchButton.disabled = true;
+    units.disabled = true;
     const selection = serviceAndType();
     units.replaceChildren(new Option("Carregando unidades...", ""));
     try {
       const params = new URLSearchParams(selection);
       const data = await apiRequest(`/api/booking/units?${params}`);
-      units.replaceChildren(new Option(data.items.length ? "Selecione uma unidade" : "Sem unidades com vagas", ""), ...data.items.map((name) => new Option(name, name)));
-      if (bookingContext?.unit && data.items.includes(bookingContext.unit)) units.value = bookingContext.unit;
+      if (requestId !== unitsRequestId) return;
+      units.replaceChildren(new Option(data.items.length ? "Selecione uma unidade" : "Nenhuma unidade tem horários disponíveis para essa opção", ""), ...data.items.map((name) => new Option(name, name)));
+      units.disabled = data.items.length === 0;
+      searchButton.disabled = true;
+      if (bookingContext?.unit && data.items.includes(bookingContext.unit)) {
+        units.value = bookingContext.unit;
+        searchButton.disabled = false;
+        document.getElementById("booking-status").textContent = `Unidade ${bookingContext.unit} selecionada. Escolha Ver horários.`;
+      } else {
+        document.getElementById("booking-status").textContent = data.items.length
+          ? "Escolha uma unidade para consultar os horários."
+          : "Não há horários cadastrados para esse atendimento. Confira a grade fictícia no Supabase.";
+      }
     } catch (error) {
+      if (requestId !== unitsRequestId) return;
       units.replaceChildren(new Option("Erro ao carregar unidades", ""));
+      units.disabled = true;
+      searchButton.disabled = true;
       document.getElementById("booking-status").textContent = error.message;
     }
   };
   kind.addEventListener("change", loadUnits);
-  units.addEventListener("change", () => resetSlots());
+  units.addEventListener("change", () => {
+    resetSlots(units.value ? "Unidade selecionada. Agora escolha Ver horários." : "Escolha uma unidade para consultar os horários.");
+    searchButton.disabled = !units.value;
+  });
   form.querySelectorAll('input[name="period"]').forEach((radio) => radio.addEventListener("change", () => resetSlots()));
   void loadUnits();
   document.getElementById("booking-search").addEventListener("click", async () => {
-    resetSlots("Buscando horários...");
-    if (!units.value) { resetSlots("Escolha uma unidade disponível."); return; }
+    if (!units.value) {
+      resetSlots("Escolha uma unidade disponível antes de buscar horários.");
+      return;
+    }
+    resetSlots("Buscando horários disponíveis...");
+    searchButton.disabled = true;
     const selection = serviceAndType();
     const params = new URLSearchParams({ ...selection, unit: units.value, period: period() });
     try {
       const data = await apiRequest(`/api/booking/slots?${params}`);
       const list = document.getElementById("booking-slots");
-      if (!data.items.length) { resetSlots("Não há horários neste período. Tente outro período."); return; }
+      if (!data.items.length) { resetSlots("Não há horários neste período. Escolha outro período ou unidade."); searchButton.disabled = false; return; }
       list.replaceChildren(...data.items.map((slot) => {
         const label = document.createElement("label");
         label.className = "slot-option";
@@ -430,7 +456,11 @@ function setupPipelineAttendance() {
         return label;
       }));
       document.getElementById("booking-status").textContent = `${data.items.length} horários disponíveis.`;
-    } catch (error) { resetSlots(error.message || "Não foi possível consultar os horários."); }
+      searchButton.disabled = false;
+    } catch (error) {
+      resetSlots(error.message || "Não foi possível consultar os horários.");
+      searchButton.disabled = false;
+    }
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

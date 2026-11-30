@@ -178,7 +178,9 @@ async function requestAssistant(text, displayText = text) {
         ? "Escolha a nova unidade, o melhor período e um horário disponível."
         : "Escolha o atendimento, a unidade e o período.";
       document.getElementById("booking-confirm").textContent = isRescheduling ? "Confirmar reagendamento" : "Confirmar agendamento";
-      if (bookingContext) {
+      if (isRescheduling) {
+        document.getElementById("booking-specialty-label").hidden = true;
+        document.getElementById("booking-exam-label").hidden = true;
         bookingKind.value = `${bookingContext.service_id}|${bookingContext.appointment_type}`;
         bookingKind.replaceChildren(new Option(
           bookingContext.specialty || bookingKind.selectedOptions[0]?.text || "Atendimento selecionado",
@@ -193,12 +195,27 @@ async function requestAssistant(text, displayText = text) {
         if (isRescheduling) document.querySelector('#booking-form input[name="family"]').checked = Boolean(bookingContext.family_reminders);
       } else {
         bookingKind.replaceChildren(...standardKindOptions.map((option) => option.cloneNode(true)));
-        kindLabel.firstChild.textContent = "O que você precisa?";
+        document.getElementById("booking-specialty-label").hidden = true;
+        document.getElementById("booking-exam-label").hidden = true;
+        if (bookingContext?.appointment_type === "exame") {
+          bookingKind.value = "__exam__";
+          document.querySelector('#booking-form select[name="exam_service"]').value = `${bookingContext.service_id}|exame`;
+        } else if (bookingContext?.appointment_type === "retorno") {
+          bookingKind.value = "__return__";
+          document.querySelector('#booking-form select[name="return_specialty"]').value = `${bookingContext.service_id}|retorno`;
+        } else if (requestText.includes("exame")) {
+          bookingKind.value = "__exam__";
+          if (["laboratorio", "ultrassonografia", "radiologia", "mamografia", "eletrocardiograma"].includes(bookingContext?.service_id)) {
+            document.querySelector('#booking-form select[name="exam_service"]').value = `${bookingContext.service_id}|exame`;
+          }
+        } else if (requestText.includes("retorno")) {
+          bookingKind.value = "__return__";
+        } else {
+          bookingKind.value = "clinica-geral|primeira_consulta";
+        }
+        kindLabel.firstChild.textContent = "Tipo de atendimento";
         kindLabel.hidden = false;
         rescheduleSummary.hidden = true;
-        if (requestText.includes("exame")) bookingKind.value = "laboratorio|exame";
-        else if (requestText.includes("retorno")) bookingKind.value = "clinica-geral|retorno";
-        else bookingKind.value = "clinica-geral|primeira_consulta";
       }
       bookingKind.dispatchEvent(new Event("change"));
       booking.hidden = false;
@@ -433,17 +450,26 @@ function setupPipelineAttendance() {
     <p id="booking-current-summary" class="notice" hidden></p>
     <p id="booking-code-prompt" class="notice" hidden>Digite o código do agendamento na conversa acima. Depois vou carregar as unidades e horários para esse atendimento.</p>
     <form id="booking-form" class="pipeline-form">
-      <label id="booking-kind-label">O que você precisa?<select name="kind">
-        <option value="clinica-geral|primeira_consulta">Consulta com clínico geral · primeira consulta</option>
-        <option value="clinica-geral|retorno">Consulta com clínico geral · retorno</option>
-        <option value="pediatria|primeira_consulta">Pediatria</option>
-        <option value="ginecologia|primeira_consulta">Ginecologia</option>
-        <option value="cardiologia|primeira_consulta">Cardiologia</option>
-        <option value="ortopedia|primeira_consulta">Ortopedia</option>
-        <option value="oftalmologia|primeira_consulta">Oftalmologia</option>
-        <option value="dermatologia|primeira_consulta">Dermatologia</option>
-        <option value="odontologia|primeira_consulta">Odontologia</option>
-        <option value="fisioterapia|primeira_consulta">Fisioterapia</option>
+      <label id="booking-kind-label">Tipo de atendimento<select name="kind" required>
+        <option value="" selected disabled>Selecione uma opção</option>
+        <option value="clinica-geral|primeira_consulta">Consulta com clínico geral</option>
+        <option value="__exam__">Exame (com pedido médico)</option>
+        <option value="__return__">Retorno</option>
+      </select></label>
+      <label id="booking-specialty-label" hidden>Especialidade do retorno<select name="return_specialty">
+        <option value="" selected disabled>Selecione uma especialidade</option>
+        <option value="clinica-geral|retorno">Clínico geral</option>
+        <option value="pediatria|retorno">Pediatria</option>
+        <option value="ginecologia|retorno">Ginecologia</option>
+        <option value="cardiologia|retorno">Cardiologia</option>
+        <option value="ortopedia|retorno">Ortopedia</option>
+        <option value="oftalmologia|retorno">Oftalmologia</option>
+        <option value="dermatologia|retorno">Dermatologia</option>
+        <option value="odontologia|retorno">Odontologia</option>
+        <option value="fisioterapia|retorno">Fisioterapia</option>
+      </select></label>
+      <label id="booking-exam-label" hidden>Exame solicitado no pedido médico<select name="exam_service">
+        <option value="" selected disabled>Selecione o exame</option>
         <option value="laboratorio|exame">Exames de laboratório</option>
         <option value="ultrassonografia|exame">Ultrassonografia</option>
         <option value="radiologia|exame">Radiologia</option>
@@ -489,11 +515,19 @@ function setupPipelineAttendance() {
 
   const form = document.getElementById("booking-form");
   const kind = form.elements.kind;
+  const returnSpecialty = form.elements.return_specialty;
+  const examService = form.elements.exam_service;
   const units = form.elements.unit;
   const searchButton = document.getElementById("booking-search");
   const period = () => form.elements.period.value;
   const serviceAndType = () => {
-    const [service_id, appointment_type] = kind.value.split("|");
+    const selected = kind.value === "__return__"
+      ? returnSpecialty.value
+      : kind.value === "__exam__"
+        ? examService.value
+        : kind.value;
+    if (!selected || selected.startsWith("__")) return { service_id: "", appointment_type: "" };
+    const [service_id, appointment_type] = selected.split("|");
     return { service_id, appointment_type };
   };
   standardKindOptions = [...kind.options].map((option) => new Option(option.text, option.value));
@@ -505,10 +539,17 @@ function setupPipelineAttendance() {
   };
   const loadUnits = async () => {
     const requestId = ++unitsRequestId;
+    const selection = serviceAndType();
+    if (!selection.service_id || !selection.appointment_type) {
+      resetSlots();
+      units.replaceChildren(new Option("Escolha o tipo e os detalhes do atendimento primeiro", ""));
+      units.disabled = true;
+      searchButton.disabled = true;
+      return;
+    }
     resetSlots("Carregando unidades disponíveis...");
     searchButton.disabled = true;
     units.disabled = true;
-    const selection = serviceAndType();
     units.replaceChildren(new Option("Carregando unidades...", ""));
     try {
       const params = new URLSearchParams(selection);
@@ -534,7 +575,15 @@ function setupPipelineAttendance() {
       document.getElementById("booking-status").textContent = error.message;
     }
   };
-  kind.addEventListener("change", loadUnits);
+  kind.addEventListener("change", () => {
+    const isReturn = kind.value === "__return__";
+    const isExam = kind.value === "__exam__";
+    document.getElementById("booking-specialty-label").hidden = !isReturn;
+    document.getElementById("booking-exam-label").hidden = !isExam;
+    loadUnits();
+  });
+  returnSpecialty.addEventListener("change", loadUnits);
+  examService.addEventListener("change", loadUnits);
   units.addEventListener("change", () => {
     resetSlots(units.value ? "Unidade selecionada. Agora escolha Ver horários." : "Escolha uma unidade para consultar os horários.");
     searchButton.disabled = !units.value;
@@ -599,7 +648,7 @@ function setupPipelineAttendance() {
       kind.replaceChildren(...standardKindOptions.map((option) => option.cloneNode(true)));
       document.getElementById("booking-title").textContent = "Marcar atendimento";
       document.getElementById("booking-instructions").textContent = "Escolha o atendimento, a unidade e o período.";
-      document.getElementById("booking-kind-label").firstChild.textContent = "O que você precisa?";
+      document.getElementById("booking-kind-label").firstChild.textContent = "Tipo de atendimento";
       document.getElementById("booking-kind-label").hidden = false;
       document.getElementById("booking-confirm").textContent = "Confirmar agendamento";
       document.getElementById("booking-current-summary").hidden = true;

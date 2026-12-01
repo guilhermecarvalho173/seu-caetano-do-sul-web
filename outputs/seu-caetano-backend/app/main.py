@@ -1451,7 +1451,7 @@ def simulated_reminder_summary():
         while True:
             response = (
                 client.table("logs_eventos")
-                .select("tipo_evento,risco_noshow_nivel,detalhes_json,created_at")
+                .select("codigo_sintetico_paciente,agendamento_id,tipo_evento,risco_noshow_nivel,detalhes_json,created_at")
                 .in_("codigo_sintetico_paciente", patient_codes)
                 .in_("tipo_evento", event_types)
                 .order("created_at", desc=True)
@@ -1467,6 +1467,7 @@ def simulated_reminder_summary():
         counts = {"d1": 0, "d7": 0, "total": 0}
         by_risk = {"baixo": 0, "medio": 0, "alto": 0, "pendente": 0}
         latest_event_at = None
+        messages: list[dict] = []
         for row in rows:
             details = row.get("detalhes_json")
             if isinstance(details, str):
@@ -1493,10 +1494,21 @@ def simulated_reminder_summary():
             event_at = row.get("created_at")
             if event_at and (latest_event_at is None or str(event_at) > str(latest_event_at)):
                 latest_event_at = event_at
+            message = details.get("mensagem_simulada")
+            recipient = row.get("codigo_sintetico_paciente")
+            if isinstance(message, str) and message.strip() and recipient in patient_codes:
+                messages.append({
+                    "recipient": recipient,
+                    "message": message.strip(),
+                    "created_at": event_at,
+                    "window": details.get("janela") or ("D-1" if event_type == "lembrete_d1_simulado" else "D-7"),
+                    "risk": row.get("risco_noshow_nivel") or "pendente",
+                })
 
         return {
             "counts": counts,
             "by_risk": by_risk,
+            "messages": messages[:30],
             "latest_event_at": latest_event_at,
             "refreshed_at": datetime.now(timezone.utc).isoformat(),
             "demo": True,

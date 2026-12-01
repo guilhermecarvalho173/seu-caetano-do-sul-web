@@ -53,6 +53,13 @@ button:disabled{opacity:.55;cursor:wait}
 .live-reminder-stat{min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--mint)}
 .live-reminder-stat .label{color:var(--muted);font-size:13px}
 .live-reminder-stat .num{margin-top:4px;color:var(--green);font-size:clamp(25px,3vw,34px);font-weight:800;letter-spacing:-.04em}
+.sim-message-heading{display:flex;align-items:baseline;gap:10px;margin:22px 0 10px;font-size:15px}
+.sim-message-heading span{font-size:12px;font-weight:400;color:var(--muted)}
+.sim-message-feed{display:grid;gap:9px;max-height:520px;overflow:auto;padding:2px 5px 2px 0;scrollbar-gutter:stable}
+.sim-message-card{padding:12px 14px;border-radius:12px;background:#075e4f;color:#fff;overflow-wrap:anywhere}
+.sim-message-recipient{font-size:12px;color:#b7e7dc;margin-bottom:4px}
+.sim-message-body{margin:0;white-space:pre-wrap;line-height:1.45}
+.sim-message-meta{margin-top:7px;font-size:11px;color:#b7e7dc}
 @media(max-width:520px){.live-reminders-heading{align-items:stretch;flex-direction:column}.live-reminders-heading .btn{align-self:flex-start}.live-reminder-kpis{grid-template-columns:1fr 1fr}.live-reminder-stat{padding:13px 12px}}
 
 .accessibility-tools input[type=checkbox]{width:20px;height:20px;accent-color:var(--green)}

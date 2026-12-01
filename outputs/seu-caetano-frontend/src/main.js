@@ -777,10 +777,37 @@ async function loadSimulatedReminderMetrics(silent = false) {
     document.getElementById("sim-reminder-d7").textContent = data.counts.d7.toLocaleString("pt-BR");
     document.getElementById("sim-reminder-d1").textContent = data.counts.d1.toLocaleString("pt-BR");
     document.getElementById("sim-reminder-total").textContent = data.counts.total.toLocaleString("pt-BR");
+    const feed = document.getElementById("sim-reminder-messages");
+    feed.replaceChildren();
+    for (const item of (data.messages || []).slice(0, 30)) {
+      const card = document.createElement("article");
+      card.className = "sim-message-card";
+      const recipient = document.createElement("div");
+      recipient.className = "sim-message-recipient";
+      recipient.textContent = `Para: ${item.recipient}`;
+      const message = document.createElement("p");
+      message.className = "sim-message-body";
+      message.textContent = item.message;
+      const meta = document.createElement("div");
+      meta.className = "sim-message-meta";
+      const timestamp = item.created_at
+        ? new Date(item.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+        : "Horário indisponível";
+      meta.textContent = `${item.window || "Lembrete"} · ${timestamp}`;
+      card.append(recipient, message, meta);
+      feed.append(card);
+    }
+    if (!feed.childElementCount) {
+      const empty = document.createElement("p");
+      empty.className = "smallprint";
+      empty.textContent = "Nenhuma mensagem simulada com texto registrado. Execute o fluxo atualizado do n8n para gerar as próximas.";
+      feed.append(empty);
+    }
+    feed.setAttribute("aria-busy", "false");
     const lastEvent = data.latest_event_at
       ? new Date(data.latest_event_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
       : "nenhum evento registrado ainda";
-    status.textContent = `Atualiza automaticamente a cada 30 segundos. Último evento: ${lastEvent}. Nenhuma mensagem foi enviada.`;
+    status.textContent = `Último evento: ${lastEvent}. Atualização automática a cada 5 segundos. Nenhuma mensagem real foi enviada.`;
   } catch (error) {
     status.textContent = "Não foi possível carregar os lembretes simulados. Confira o backend e a tabela logs_eventos.";
     console.error("Não foi possível carregar os lembretes simulados", error);
@@ -795,7 +822,7 @@ window.setInterval(() => {
   if (document.getElementById("view-gestao").classList.contains("active")) {
     void loadSimulatedReminderMetrics(true);
   }
-}, 30000);
+}, 5000);
 
 setupPipelineAttendance();
 setupRiskPage();

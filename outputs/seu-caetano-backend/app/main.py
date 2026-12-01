@@ -305,6 +305,7 @@ def create_demo_booking(payload: DemoBookingRequest):
         logger.exception("Agendamento foi salvo, mas não foi possível obter seu número de exibição")
         appointment_number = None
     risk = None
+    risk_saved_to_appointment = False
     try:
         now = datetime.now(timezone.utc)
         appointment_at = _parse_datetime(result["appointment_at"]).astimezone(timezone(timedelta(hours=-3)))
@@ -333,8 +334,16 @@ def create_demo_booking(payload: DemoBookingRequest):
         band = risk_band(probability)
         reminders = _reminder_plan(probability, feature["antecedencia_dias"])
         risk = {"probability": round(probability, 3), "band": band, "reminders_days_before": reminders}
+        database_band = {"elevada": "alto", "moderada": "medio", "baixa": "baixo"}.get(band)
+        if database_band:
+            get_supabase_client().table("agendamentos").update({
+                "risco_noshow_score": round(probability, 3),
+                "risco_noshow_nivel": database_band,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }).eq("id", int(result["appointment_id"])).execute()
+            risk_saved_to_appointment = True
     except Exception:
-        logger.exception("Não foi possível calcular o plano demonstrativo de lembretes após o agendamento")
+        logger.exception("Não foi possível calcular ou salvar o risco demonstrativo após o agendamento")
     return {
         "appointment_code": f"F{int(result['appointment_id']):04d}",
         "display_name": f"Agendamento {appointment_number}" if appointment_number else "Agendamento registrado",
@@ -344,6 +353,7 @@ def create_demo_booking(payload: DemoBookingRequest):
         "appointment_type": result["appointment_type"],
         "family_reminders": result.get("contato_familiar", payload.family_reminders),
         "risk": risk,
+        "risk_saved_to_appointment": risk_saved_to_appointment,
         "demo": True,
     }
 

@@ -81,3 +81,7 @@ body.high-contrast :focus-visible{outline:3px solid #000!important;outline-offse
 .large-chat-text :is(p,li,label,button,input,select,th,td,.label,.delta,.smallprint,.sub){font-size:1.15em!important;line-height:1.6}
 @media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}.three,.four,.pipeline-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.wrap{padding-inline:12px}.card{min-width:0}.chatbox{min-width:0}.compose{flex-wrap:wrap}.compose input{flex:1 1 100%;min-width:0}.compose button{flex:1 1 auto}.nav button{min-width:0}.pipeline-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.brand .eyebrow{font-size:15px;letter-spacing:.08em}
+.brand h1{font-size:clamp(26px,3vw,34px);line-height:1.15}
+@media(max-width:520px){.brand .eyebrow{font-size:13px}.brand h1{font-size:26px}}

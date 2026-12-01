@@ -383,7 +383,7 @@ function setupRiskPage() {
         <p id="risk-model-details" class="sub">Carregando as métricas do modelo...</p>
         <p class="smallprint">O modelo não usa idade. Faixas: baixo &lt; 20%, médio 20–35%, alto ≥ 35%.</p>
         <div id="risk-features" class="feature-list"></div>
-        <div class="notice"><strong>Importante:</strong> modelo avaliado somente com dados fabricados. Não usar para decisões reais de atendimento.</div>
+
       </aside>
     </div>`;
   const form = document.getElementById("risk-form");

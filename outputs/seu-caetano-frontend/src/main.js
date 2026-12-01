@@ -812,8 +812,9 @@ async function loadSimulatedReminderMetrics(silent = false) {
   if (!silent) status.textContent = "Atualizando os eventos simulados...";
   try {
     const data = await apiRequest("/api/dashboard/simulated-reminders");
-    document.getElementById("sim-reminder-d7").textContent = data.counts.d7.toLocaleString("pt-BR");
-    document.getElementById("sim-reminder-d1").textContent = data.counts.d1.toLocaleString("pt-BR");
+    for (const day of [21, 14, 10, 7, 5, 3, 2, 1]) {
+      document.getElementById(`sim-reminder-d${day}`).textContent = (data.by_window?.[`D-${day}`] || 0).toLocaleString("pt-BR");
+    }
     document.getElementById("sim-reminder-total").textContent = data.counts.total.toLocaleString("pt-BR");
     const feed = document.getElementById("sim-reminder-messages");
     feed.replaceChildren();

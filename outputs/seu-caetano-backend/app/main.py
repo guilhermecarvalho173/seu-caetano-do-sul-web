@@ -1465,7 +1465,8 @@ def simulated_reminder_summary():
     try:
         client = get_supabase_client()
         patient_codes = sorted(_demo_patient_codes())
-        event_types = ["lembrete_d1_simulado", "lembrete_d7_simulado"]
+        reminder_days = (21, 14, 10, 7, 5, 3, 2, 1)
+        event_types = [f"lembrete_d{day}_simulado" for day in reminder_days]
         rows: list[dict] = []
         offset = 0
         page_size = 1000
@@ -1486,6 +1487,7 @@ def simulated_reminder_summary():
                 break
             offset += page_size
 
+        by_window = {f"D-{day}": 0 for day in reminder_days}
         counts = {"d1": 0, "d7": 0, "total": 0}
         by_risk = {"baixo": 0, "medio": 0, "alto": 0, "pendente": 0}
         latest_event_at = None
@@ -1500,14 +1502,17 @@ def simulated_reminder_summary():
             if not isinstance(details, dict) or str(details.get("simulado", "")).lower() != "true":
                 continue
 
-            event_type = row.get("tipo_evento")
-            if event_type == "lembrete_d1_simulado":
-                counts["d1"] += 1
-            elif event_type == "lembrete_d7_simulado":
-                counts["d7"] += 1
-            else:
+            event_type = str(row.get("tipo_evento") or "")
+            window_match = re.fullmatch(r"lembrete_d(21|14|10|7|5|3|2|1)_simulado", event_type)
+            if not window_match:
                 continue
 
+            window_label = f"D-{int(window_match.group(1))}"
+            by_window[window_label] += 1
+            if window_label == "D-1":
+                counts["d1"] += 1
+            elif window_label == "D-7":
+                counts["d7"] += 1
             counts["total"] += 1
             risk = str(row.get("risco_noshow_nivel") or "pendente").lower()
             if risk == "médio":
@@ -1523,12 +1528,13 @@ def simulated_reminder_summary():
                     "recipient": recipient,
                     "message": message.strip(),
                     "created_at": event_at,
-                    "window": details.get("janela") or ("D-1" if event_type == "lembrete_d1_simulado" else "D-7"),
+                    "window": details.get("janela") or window_label,
                     "risk": row.get("risco_noshow_nivel") or "pendente",
                 })
 
         return {
             "counts": counts,
+            "by_window": by_window,
             "by_risk": by_risk,
             "messages": messages[:30],
             "latest_event_at": latest_event_at,

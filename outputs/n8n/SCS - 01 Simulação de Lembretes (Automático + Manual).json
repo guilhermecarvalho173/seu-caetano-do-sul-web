@@ -1,0 +1,252 @@
+{
+  "name": "SCS - 01 Simulação de Lembretes (Automático + Manual)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Acionador manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "secretKey",
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "agendamentos",
+        "returnAll": true,
+        "orderBy": "id",
+        "filterType": "none",
+        "options": {}
+      },
+      "id": "get-appointments",
+      "name": "Supabase - Agendamentos sintéticos",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        460,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "secretKey",
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "v_n8n_pacientes_sinteticos",
+        "returnAll": true,
+        "orderBy": "id",
+        "filterType": "none",
+        "options": {}
+      },
+      "id": "get-patients",
+      "name": "Supabase - Códigos sintéticos",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        460,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "secretKey",
+        "resource": "row",
+        "operation": "getAll",
+        "tableId": "logs_eventos",
+        "returnAll": true,
+        "orderBy": "id",
+        "filterType": "none",
+        "options": {}
+      },
+      "id": "get-logs",
+      "name": "Supabase - Histórico de lembretes",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        460,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 3
+      },
+      "id": "merge-supabase-data",
+      "name": "Reunir dados sintéticos",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        700,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const inputRows = $input.all().map(({ json }) => json);\nconst appointments = inputRows.filter(r => r.data_hora_consulta && r.paciente_id !== undefined);\nconst patients = inputRows.filter(r => r.codigo_sintetico && r.id !== undefined);\nconst events = inputRows.filter(r => r.tipo_evento && r.agendamento_id !== undefined);\nconst codeByPatientId = new Map(patients.map(p => [String(p.id), p.codigo_sintetico]));\nconst existing = new Set();\nfor (const event of events) {\n  const type = String(event.tipo_evento || '');\n  const match = type.match(/^lembrete_d(21|14|10|7|5|3|2|1)_(?:enviado|simulado)$/);\n  let day = match ? Number(match[1]) : null;\n  let details = event.detalhes_json;\n  if (typeof details === 'string') {\n    try { details = JSON.parse(details); } catch { details = {}; }\n  }\n  if (!day && details && typeof details.janela === 'string') {\n    const windowMatch = details.janela.match(/^D-(21|14|10|7|5|3|2|1)$/);\n    if (windowMatch) day = Number(windowMatch[1]);\n  }\n  if (day) existing.add(`${event.agendamento_id}:${day}`);\n}\nconst dayKey = value => new Intl.DateTimeFormat('en-CA', {\n  timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'\n}).format(new Date(value));\nconst dayOrdinal = value => {\n  const [year, month, day] = value.split('-').map(Number);\n  return Date.UTC(year, month - 1, day) / 86400000;\n};\n// Use null para considerar a data atual em America/Sao_Paulo; informe YYYY-MM-DD para simular outra data.\nconst SIMULATION_REFERENCE_DATE = null;\nconst today = SIMULATION_REFERENCE_DATE || dayKey(new Date());\nconst reminderPlan = (score, leadDays) => {\n  let plan;\n  if (score >= 0.65) plan = [21, 14, 7, 3, 1];\n  else if (score >= 0.55) plan = [14, 7, 3, 1];\n  else if (score >= 0.45) plan = [10, 5, 2, 1];\n  else if (score >= 0.35) plan = [7, 2, 1];\n  else if (score >= 0.275) plan = [7, 1];\n  else if (score >= 0.20) plan = [3, 1];\n  else plan = [1];\n  return plan.filter(day => day < leadDays);\n};\nconst output = [];\nfor (const appointment of appointments) {\n  if (!['pendente', 'aguardando_resposta', 'confirmado'].includes(appointment.status)) continue;\n  const code = codeByPatientId.get(String(appointment.paciente_id));\n  if (!code || !String(code).startsWith('TESTE-SCS-')) continue;\n  if (appointment.risco_noshow_score === null || appointment.risco_noshow_score === undefined) continue;\n  const score = Number(appointment.risco_noshow_score);\n  if (!Number.isFinite(score)) continue;\n  const daysUntil = dayOrdinal(dayKey(appointment.data_hora_consulta)) - dayOrdinal(today);\n  const createdDay = appointment.data_criacao_agendamento\n    ? dayKey(appointment.data_criacao_agendamento)\n    : today;\n  const leadDaysAtCreation = dayOrdinal(dayKey(appointment.data_hora_consulta)) - dayOrdinal(createdDay);\n  const plan = reminderPlan(score, leadDaysAtCreation);\n  if (!plan.includes(daysUntil) || existing.has(`${appointment.id}:${daysUntil}`)) continue;\n  if (daysUntil === 7 && appointment.lembrete_d7_sent_at) continue;\n  if (daysUntil === 1 && appointment.lembrete_d1_sent_at) continue;\n  const appointmentDate = new Intl.DateTimeFormat('pt-BR', {\n    timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric',\n    hour: '2-digit', minute: '2-digit'\n  }).format(new Date(appointment.data_hora_consulta));\n  const windowLabel = `D-${daysUntil}`;\n  const message = [\n    `Olá! Aqui é a Saúde de São Caetano do Sul (lembrete ${windowLabel} simulado).`,\n    `Você tem um atendimento em ${appointmentDate}, na unidade ${appointment.unidade_saude}, para ${appointment.especialidade}.`,\n    'Responda:',\n    '1 - Confirmar',\n    '2 - Remarcar',\n    '3 - Cancelar',\n    ...(daysUntil === 1 ? ['Este é o último lembrete da simulação.'] : []),\n    'Esta mensagem é apenas uma simulação; não foi enviada pelo WhatsApp.'\n  ].join('\\n');\n  output.push({ json: {\n    agendamento_id: appointment.id,\n    codigo_sintetico_paciente: code,\n    unidade_saude: appointment.unidade_saude,\n    especialidade: appointment.especialidade,\n    tipo_evento: `lembrete_d${daysUntil}_simulado`,\n    risco_noshow_nivel: appointment.risco_noshow_nivel || 'pendente',\n    detalhes_json: {\n      simulado: true,\n      origem: 'n8n_simulacao_lembretes',\n      janela: windowLabel,\n      dias_ate_consulta: daysUntil,\n      antecedencia_na_criacao: leadDaysAtCreation,\n      data_referencia_simulacao: today,\n      score_risco: score,\n      plano_de_lembretes: plan.map(day => `D-${day}`),\n      mensagem_simulada: message\n    },\n    created_at: new Date().toISOString()\n  }});\n}\nreturn output;"
+      },
+      "id": "simulate-reminders",
+      "name": "Simular lembretes conforme risco",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "secretKey",
+        "resource": "row",
+        "operation": "create",
+        "tableId": "logs_eventos",
+        "dataToSend": "autoMapInputData",
+        "inputsToIgnore": "",
+        "fieldsUi": {},
+        "options": {}
+      },
+      "id": "write-simulation-events",
+      "name": "Supabase - Registrar lembretes simulados",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-daily-9am",
+      "name": "Acionador automático diário — 9h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        160
+      ]
+    }
+  ],
+  "connections": {
+    "Acionador manual": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Agendamentos sintéticos",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Supabase - Códigos sintéticos",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Supabase - Histórico de lembretes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Agendamentos sintéticos": {
+      "main": [
+        [
+          {
+            "node": "Reunir dados sintéticos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Códigos sintéticos": {
+      "main": [
+        [
+          {
+            "node": "Reunir dados sintéticos",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Supabase - Histórico de lembretes": {
+      "main": [
+        [
+          {
+            "node": "Reunir dados sintéticos",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Reunir dados sintéticos": {
+      "main": [
+        [
+          {
+            "node": "Simular lembretes D-7 e D-1 por risco",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acionador automático diário — 9h": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Agendamentos sintéticos",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Supabase - Códigos sintéticos",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Supabase - Histórico de lembretes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simular lembretes conforme risco": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Registrar lembretes simulados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "versionId": "22fcb4fc-ec99-4a4f-94b3-29b0914957bd",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

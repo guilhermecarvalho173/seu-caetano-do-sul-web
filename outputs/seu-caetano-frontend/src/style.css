@@ -50,6 +50,7 @@ button:disabled{opacity:.55;cursor:wait}
 .live-reminders-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
 .live-reminders-heading .sub{margin-bottom:0}
 .live-reminder-kpis{margin-top:16px}
+.live-reminder-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
 .live-reminder-stat{min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--mint)}
 .live-reminder-stat .label{color:var(--muted);font-size:13px}
 .live-reminder-stat .num{margin-top:4px;color:var(--green);font-size:clamp(25px,3vw,34px);font-weight:800;letter-spacing:-.04em}
@@ -60,7 +61,8 @@ button:disabled{opacity:.55;cursor:wait}
 .sim-message-recipient{font-size:12px;color:#b7e7dc;margin-bottom:4px}
 .sim-message-body{margin:0;white-space:pre-wrap;line-height:1.45}
 .sim-message-meta{margin-top:7px;font-size:11px;color:#b7e7dc}
-@media(max-width:520px){.live-reminders-heading{align-items:stretch;flex-direction:column}.live-reminders-heading .btn{align-self:flex-start}.live-reminder-kpis{grid-template-columns:1fr 1fr}.live-reminder-stat{padding:13px 12px}}
+@media(max-width:820px){.live-reminder-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.live-reminders-heading{align-items:stretch;flex-direction:column}.live-reminders-heading .btn{align-self:flex-start}.live-reminder-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.live-reminder-stat{padding:13px 12px}}
 
 .accessibility-tools input[type=checkbox]{width:20px;height:20px;accent-color:var(--green)}
 .demo-code-lookup{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}

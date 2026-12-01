@@ -812,9 +812,9 @@ async function loadSimulatedReminderMetrics(silent = false) {
   if (!silent) status.textContent = "Atualizando os eventos simulados...";
   try {
     const data = await apiRequest("/api/dashboard/simulated-reminders");
-    for (const day of [21, 14, 10, 7, 5, 3, 2, 1]) {
-      document.getElementById(`sim-reminder-d${day}`).textContent = (data.by_window?.[`D-${day}`] || 0).toLocaleString("pt-BR");
-    }
+    document.getElementById("sim-reminder-risk-low").textContent = (data.by_risk?.baixo || 0).toLocaleString("pt-BR");
+    document.getElementById("sim-reminder-risk-moderate").textContent = (data.by_risk?.medio || 0).toLocaleString("pt-BR");
+    document.getElementById("sim-reminder-risk-high").textContent = (data.by_risk?.alto || 0).toLocaleString("pt-BR");
     document.getElementById("sim-reminder-total").textContent = data.counts.total.toLocaleString("pt-BR");
     const feed = document.getElementById("sim-reminder-messages");
     feed.replaceChildren();
@@ -832,7 +832,8 @@ async function loadSimulatedReminderMetrics(silent = false) {
       const timestamp = item.created_at
         ? new Date(item.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
         : "Horário indisponível";
-      meta.textContent = `${item.window || "Lembrete"} · ${timestamp}`;
+      const riskLabel = { baixo: "Risco baixo", medio: "Risco moderado", médio: "Risco moderado", alto: "Risco alto", elevada: "Risco alto", moderada: "Risco moderado", baixa: "Risco baixo" }[String(item.risk || "").toLowerCase()] || "Risco não classificado";
+      meta.textContent = `${riskLabel} · ${timestamp}`;
       card.append(recipient, message, meta);
       feed.append(card);
     }

@@ -733,50 +733,6 @@ function renderPipelineDashboard(data) {
     : data.by_specialty;
   renderComparisonChart(document.getElementById("pipeline-units-chart"), unitRows, "unit");
   renderComparisonChart(document.getElementById("pipeline-specialties-chart"), specialtyRows, "specialty");
-
-  const riskChart = document.getElementById("pipeline-risk-chart");
-  riskChart.className = "sim-chart column-chart";
-  const riskBands = [...data.by_risk_band].sort((a, b) => ({ baixo: 0, medio: 1, alto: 2 }[a.band] ?? 3) - ({ baixo: 0, medio: 1, alto: 2 }[b.band] ?? 3));
-  const maxRiskRate = Math.max(1, ...riskBands.map((item) => item.observed_absence_percent));
-  const riskLabels = { baixo: "Baixo", medio: "Médio", alto: "Alto" };
-  riskChart.replaceChildren(...riskBands.map((item) => {
-    const row = document.createElement("div");
-    row.className = "risk-band-row chart-column";
-    const label = document.createElement("span");
-    label.className = "column-label";
-    label.textContent = riskLabels[item.band] || item.band;
-    const track = document.createElement("div");
-    track.className = "sim-track column-track";
-    const fill = document.createElement("div");
-    fill.className = "sim-fill without";
-    fill.style.height = `${Math.max(0, Math.min(100, item.observed_absence_percent / maxRiskRate * 100))}%`;
-    track.append(fill);
-    const value = document.createElement("strong");
-    value.textContent = `${item.observed_absence_percent}%`;
-    row.append(label, track, value);
-    return row;
-  }));
-
-  const reasons = document.getElementById("pipeline-reasons-chart");
-  reasons.className = "sim-chart column-chart";
-  const maxReason = Math.max(1, ...data.absence_reasons.map((item) => item.percent));
-  reasons.replaceChildren(...data.absence_reasons.map((item) => {
-    const row = document.createElement("div");
-    row.className = "reason-row chart-column";
-    const label = document.createElement("span");
-    label.className = "column-label";
-    label.textContent = item.reason;
-    const track = document.createElement("div");
-    track.className = "sim-track column-track";
-    const fill = document.createElement("div");
-    fill.className = "sim-fill reason";
-    fill.style.height = `${Math.max(0, Math.min(100, item.percent / maxReason * 100))}%`;
-    track.append(fill);
-    const value = document.createElement("strong");
-    value.textContent = `${item.percent}%`;
-    row.append(label, track, value);
-    return row;
-  }));
   document.getElementById("pipeline-status").textContent = `${data.source}. Período: ${data.simulation_period.join(" a ")}. ${data.overall.appointments.toLocaleString("pt-BR")} agendamentos simulados. ${data.warning}`;
 }
 

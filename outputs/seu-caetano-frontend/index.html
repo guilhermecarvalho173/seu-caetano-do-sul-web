@@ -22,6 +22,21 @@
 <div class="grid cols"><article class="card"><h3>Prioridade dos agendamentos</h3><p class="sub">Risco calculado pelo modelo da pipeline nos registros sintéticos do Supabase. Atualiza após ações no chat.</p><p id="risk-model-status" class="smallprint">Carregando modelo e métricas...</p><div class="table-wrap"><table><caption class="sr">Agendamentos sintéticos ordenados por prioridade e estado</caption><thead><tr><th>Agendamento</th><th>Unidade / especialidade</th><th>Tipo</th><th>Data e hora</th><th>Status</th><th>Prioridade</th><th>Ação sugerida</th></tr></thead><tbody></tbody></table><p id="risk-status" class="smallprint" role="status">Carregando registros fictícios...</p></div></article><aside class="card"><h3>Como evoluir para um modelo real</h3><p class="sub">A demonstração deixa explícito o caminho de validação.</p><ol><li>Definir a falta e o momento da previsão.</li><li>Usar histórico autorizado e minimizado.</li><li>Comparar com uma regra de referência.</li><li>Avaliar erros, cobertura e calibração.</li><li>Revisar vieses antes de apoiar decisões.</li></ol><div class="notice" style="margin:0"><strong>Importante:</strong> estes registros e o modelo são sintéticos. O risco serve apenas para priorizar lembretes demonstrativos; nunca para bloquear, negar ou alterar o acesso a atendimento.</div></aside></div>
 </section>
 <section class="view" role="tabpanel" id="view-gestao" aria-labelledby="tab-gestao" hidden>
+  <section class="card live-reminders" aria-labelledby="live-reminders-title">
+    <div class="live-reminders-heading">
+      <div>
+        <h3 id="live-reminders-title">Lembretes simulados no n8n</h3>
+        <p class="sub">Eventos fictícios gravados em tempo real no Supabase. Nenhuma mensagem foi enviada.</p>
+      </div>
+      <button class="btn secondary" id="refresh-sim-reminders" type="button">Atualizar agora</button>
+    </div>
+    <div class="grid three live-reminder-kpis">
+      <article class="live-reminder-stat"><div class="label">D-7 · risco alto</div><div class="num" id="sim-reminder-d7">—</div></article>
+      <article class="live-reminder-stat"><div class="label">D-1 · todos os níveis</div><div class="num" id="sim-reminder-d1">—</div></article>
+      <article class="live-reminder-stat"><div class="label">Total simulado</div><div class="num" id="sim-reminder-total">—</div></article>
+    </div>
+    <p id="sim-reminders-live-status" class="smallprint" role="status" aria-live="polite">Carregando eventos simulados...</p>
+  </section>
   <section class="card pipeline-card" aria-labelledby="pipeline-title">
     <h3 id="pipeline-title">Cenário de impacto da pipeline</h3>
     <p class="sub">Comparação sintética entre uma operação sem o sistema e uma operação simulada com lembretes segmentados e reaproveitamento de vagas.</p>
@@ -40,21 +55,6 @@
       <article class="card kpi"><div class="label">Remarcações</div><div class="num" id="sim-reschedules">—</div><div class="delta">Registros sintéticos no Supabase</div></article>
       <article class="card kpi"><div class="label">Cancelamentos</div><div class="num" id="sim-cancellations">—</div><div class="delta">Registrados na base sintética</div></article>
     </div>
-    <section class="card live-reminders" aria-labelledby="live-reminders-title">
-      <div class="live-reminders-heading">
-        <div>
-          <h3 id="live-reminders-title">Lembretes simulados no n8n</h3>
-          <p class="sub">Eventos fictícios gravados em tempo real no Supabase. Nenhuma mensagem foi enviada.</p>
-        </div>
-        <button class="btn secondary" id="refresh-sim-reminders" type="button">Atualizar agora</button>
-      </div>
-      <div class="grid three live-reminder-kpis">
-        <article class="live-reminder-stat"><div class="label">D-7 · risco alto</div><div class="num" id="sim-reminder-d7">—</div></article>
-        <article class="live-reminder-stat"><div class="label">D-1 · todos os níveis</div><div class="num" id="sim-reminder-d1">—</div></article>
-        <article class="live-reminder-stat"><div class="label">Total simulado</div><div class="num" id="sim-reminder-total">—</div></article>
-      </div>
-      <p id="sim-reminders-live-status" class="smallprint" role="status" aria-live="polite">Carregando eventos simulados...</p>
-    </section>
     <div class="grid cols pipeline-charts">
       <article class="card"><h3>Taxa de falta por unidade</h3><p class="sub">Sem o sistema × com o sistema (simulado)</p><div id="pipeline-units-chart" class="sim-chart" aria-live="polite"></div></article>
       <article class="card"><h3>Taxa de falta por especialidade</h3><p class="sub">Sem o sistema × com o sistema (simulado)</p><div id="pipeline-specialties-chart" class="sim-chart" aria-live="polite"></div></article>

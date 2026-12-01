@@ -23,6 +23,23 @@ let bookingContext = null;
 let rescheduleAwaitingCode = false;
 let standardKindOptions = [];
 
+function setBookingProfileFields(isRescheduling) {
+  const form = document.getElementById("booking-form");
+  if (!form) return;
+  const occupation = form.elements.vinculo_trabalho;
+  const occupationLabel = document.getElementById("booking-occupation-label");
+  const workHours = form.elements.works_business_hours;
+  const workHoursLabel = document.getElementById("booking-work-hours-label");
+  occupationLabel.hidden = isRescheduling;
+  occupation.disabled = isRescheduling;
+  occupation.required = !isRescheduling;
+  const asksWorkHours = !isRescheduling && ["CLT", "Autônomo/Informal"].includes(occupation.value);
+  workHoursLabel.hidden = !asksWorkHours;
+  workHours.disabled = !asksWorkHours;
+  workHours.required = asksWorkHours;
+  if (!asksWorkHours) workHours.value = "";
+}
+
 function setChatBusy(busy) {
   requestInFlight = busy;
   document.getElementById("send").disabled = busy;
@@ -173,6 +190,7 @@ async function requestAssistant(text, displayText = text) {
       const kindLabel = document.getElementById("booking-kind-label");
       const rescheduleSummary = document.getElementById("booking-current-summary");
       const isRescheduling = Boolean(bookingContext?.previous_appointment_id);
+      setBookingProfileFields(isRescheduling);
       document.getElementById("booking-title").textContent = isRescheduling ? "Remarcar atendimento" : "Marcar atendimento";
       document.getElementById("booking-instructions").textContent = isRescheduling
         ? "Escolha a nova unidade, o melhor período e um horário disponível."
@@ -215,7 +233,7 @@ async function requestAssistant(text, displayText = text) {
         } else {
           bookingKind.value = "clinica-geral|primeira_consulta";
         }
-        kindLabel.firstChild.textContent = "Tipo de atendimento";
+        kindLabel.firstChild.textContent = "O que você precisa?";
         kindLabel.hidden = false;
         rescheduleSummary.hidden = true;
       }
@@ -452,7 +470,7 @@ function setupPipelineAttendance() {
     <p id="booking-current-summary" class="notice" hidden></p>
     <p id="booking-code-prompt" class="notice" hidden>Digite o código do agendamento na conversa acima. Depois vou carregar as unidades e horários para esse atendimento.</p>
     <form id="booking-form" class="pipeline-form">
-      <label id="booking-kind-label">Tipo de atendimento<select name="kind" required>
+      <label id="booking-kind-label">O que você precisa?<select name="kind" required>
         <option value="" selected disabled>Selecione uma opção</option>
         <option value="clinica-geral|primeira_consulta">Clínico geral (primeira consulta)</option>
         <option value="__exam__">Exame (com pedido médico)</option>
@@ -478,7 +496,22 @@ function setupPipelineAttendance() {
         <option value="mamografia|exame">Mamografia</option>
         <option value="eletrocardiograma|exame">Eletrocardiograma</option>
       </select></label>
-      <label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o tipo de atendimento primeiro</option></select></label>
+      <label id="booking-occupation-label">Qual a sua ocupação?<select name="vinculo_trabalho" required>
+        <option value="" selected disabled>Selecione uma opção</option>
+        <option value="CLT">CLT</option>
+        <option value="Autônomo/Informal">Autônomo/Informal</option>
+        <option value="Desempregado">Desempregado</option>
+        <option value="Aposentado">Aposentado</option>
+        <option value="Estudante">Estudante</option>
+        <option value="Prefiro não informar">Prefiro não informar</option>
+      </select></label>
+      <label id="booking-work-hours-label" hidden>Você trabalha em horário comercial?<select name="works_business_hours" disabled>
+        <option value="" selected disabled>Selecione uma opção</option>
+        <option value="Sim">Sim</option>
+        <option value="Não">Não</option>
+        <option value="Prefiro não informar">Prefiro não informar</option>
+      </select></label>
+      <label>Unidade mais perto de você<select name="unit" required><option value="">Escolha o que você precisa primeiro</option></select></label>
       <fieldset><legend>Melhor período</legend>
         <label><input type="radio" name="period" value="Manhã"> Manhã</label>
         <label><input type="radio" name="period" value="Tarde"> Tarde</label>
@@ -519,6 +552,7 @@ function setupPipelineAttendance() {
   const kind = form.elements.kind;
   const returnSpecialty = form.elements.return_specialty;
   const examService = form.elements.exam_service;
+  const occupation = form.elements.vinculo_trabalho;
   const units = form.elements.unit;
   const searchButton = document.getElementById("booking-search");
   const period = () => form.elements.period.value;
@@ -544,7 +578,7 @@ function setupPipelineAttendance() {
     const selection = serviceAndType();
     if (!selection.service_id || !selection.appointment_type) {
       resetSlots();
-      units.replaceChildren(new Option("Escolha o tipo e os detalhes do atendimento primeiro", ""));
+      units.replaceChildren(new Option("Escolha o que você precisa e os detalhes do atendimento primeiro", ""));
       units.disabled = true;
       searchButton.disabled = true;
       return;
@@ -588,6 +622,7 @@ function setupPipelineAttendance() {
   });
   returnSpecialty.addEventListener("change", loadUnits);
   examService.addEventListener("change", loadUnits);
+  occupation.addEventListener("change", () => setBookingProfileFields(false));
   units.addEventListener("change", () => {
     resetSlots(units.value ? "Unidade selecionada. Agora escolha Ver horários." : "Escolha uma unidade para consultar os horários.");
     searchButton.disabled = !units.value;
@@ -635,6 +670,8 @@ function setupPipelineAttendance() {
       const rescheduling = Boolean(bookingContext?.previous_appointment_id);
       const booked = await apiRequest("/api/booking", { method: "POST", body: JSON.stringify({
         ...selection, unit: units.value, slot_id: Number(selected.value), period: period(),
+        vinculo_trabalho: rescheduling ? null : occupation.value,
+        works_business_hours: rescheduling ? null : (form.elements.works_business_hours.value || null),
         family_reminders: form.elements.family.checked,
         previous_appointment_id: bookingContext?.previous_appointment_id || null,
       }) });
@@ -649,10 +686,11 @@ function setupPipelineAttendance() {
       pendingCodeAction = null;
       pendingAppointmentType = null;
       form.reset();
+      setBookingProfileFields(false);
       kind.replaceChildren(...standardKindOptions.map((option) => option.cloneNode(true)));
       document.getElementById("booking-title").textContent = "Marcar atendimento";
       document.getElementById("booking-instructions").textContent = "Escolha o atendimento, a unidade e o período.";
-      document.getElementById("booking-kind-label").firstChild.textContent = "Tipo de atendimento";
+      document.getElementById("booking-kind-label").firstChild.textContent = "O que você precisa?";
       document.getElementById("booking-kind-label").hidden = false;
       document.getElementById("booking-confirm").textContent = "Confirmar agendamento";
       document.getElementById("booking-current-summary").hidden = true;

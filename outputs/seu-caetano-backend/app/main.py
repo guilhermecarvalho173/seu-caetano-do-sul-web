@@ -120,7 +120,8 @@ class DemoBookingRequest(BaseModel):
     unit: str = Field(min_length=2, max_length=100)
     slot_id: int = Field(gt=0)
     period: Literal["Manhã", "Tarde", "Depois das 17h ou sábado"]
-    works_business_hours: Literal["Sim", "Não", "Prefiro não dizer"] | None = None
+    vinculo_trabalho: Literal["CLT", "Autônomo/Informal", "Desempregado", "Aposentado", "Estudante", "Prefiro não informar"] | None = None
+    works_business_hours: Literal["Sim", "Não", "Prefiro não informar"] | None = None
     family_reminders: bool | None = None
     previous_appointment_id: int | None = Field(default=None, gt=0)
 
@@ -251,15 +252,17 @@ def create_demo_booking(payload: DemoBookingRequest):
         raise HTTPException(status_code=422, detail="Exames devem usar o tipo exame.")
     if not specialty.startswith("Exames - ") and payload.appointment_type == "exame":
         raise HTTPException(status_code=422, detail="Selecione um serviço de exame.")
-    # The form no longer asks about work status. Use the neutral synthetic
-    # category for new bookings; on reschedules, preserve the original value.
-    work_link = "Outra" if payload.previous_appointment_id is None else None
-    if payload.works_business_hours is not None:
-        work_link = {
-            "Sim": "CLT",
-            "Não": "Desempregado",
-            "Prefiro não dizer": "Desempregado",
-        }[payload.works_business_hours]
+    is_rescheduling = payload.previous_appointment_id is not None
+    if not is_rescheduling and not payload.vinculo_trabalho:
+        raise HTTPException(status_code=422, detail="Selecione sua ocupação.")
+    if (
+        not is_rescheduling
+        and payload.vinculo_trabalho in {"CLT", "Autônomo/Informal"}
+        and payload.works_business_hours is None
+    ):
+        raise HTTPException(status_code=422, detail="Informe se trabalha em horário comercial ou prefira não informar.")
+    work_link = payload.vinculo_trabalho if not is_rescheduling else None
+    commercial_schedule = payload.works_business_hours if not is_rescheduling else None
     try:
         previous = None
         if payload.previous_appointment_id is not None:
@@ -288,6 +291,7 @@ def create_demo_booking(payload: DemoBookingRequest):
             specialty,
             payload.appointment_type,
             payload.unit,
+            commercial_schedule,
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -324,7 +328,10 @@ def create_demo_booking(payload: DemoBookingRequest):
             "agendamentos_anteriores": len(outcomes),
             "faltas_anteriores": misses,
             "taxa_faltas_hist": misses / max(len(outcomes), 1),
-            "vinculo_trabalho": result.get("vinculo_trabalho") or work_link or "Outra",
+            "vinculo_trabalho": (
+                "Outra" if (result.get("vinculo_trabalho") or work_link) == "Prefiro não informar"
+                else result.get("vinculo_trabalho") or work_link or "Outra"
+            ),
             "tipo_atendimento": payload.appointment_type,
             "especialidade": _model_specialty(specialty),
             "turno": "Manhã" if appointment_at.hour < 12 else "Tarde",
@@ -931,7 +938,7 @@ def _load_demo_appointments(
         .select(
             "id,paciente_id,unidade_saude,especialidade,tipo_atendimento,"
             "data_hora_consulta,data_criacao_agendamento,status,risco_noshow_score,"
-            "risco_noshow_nivel,antecedencia_dias,vinculo_trabalho,contato_familiar"
+            "risco_noshow_nivel,antecedencia_dias,vinculo_trabalho,contato_familiar,trabalha_horario_comercial"
         )
         .in_("paciente_id", patient_ids)
         .gte("data_hora_consulta", start.astimezone(timezone.utc).isoformat())
@@ -1182,6 +1189,7 @@ def _demo_book_slot(
     expected_specialty: str | None = None,
     expected_type: str | None = None,
     expected_unit: str | None = None,
+    commercial_schedule: str | None = None,
 ) -> dict:
     if patient_code not in _demo_patient_codes():
         raise ValueError("Código de paciente sintético inválido.")
@@ -1195,6 +1203,7 @@ def _demo_book_slot(
             "p_expected_specialty": expected_specialty,
             "p_expected_type": expected_type,
             "p_expected_unit": expected_unit,
+            "p_trabalha_horario_comercial": commercial_schedule,
         })
     return _rpc_result("demo_book_slot", {
         "p_patient_code": patient_code,
@@ -1339,9 +1348,12 @@ def _model_features_for_future_appointments(rows: list[dict], now: datetime) -> 
             "agendamentos_anteriores": previous_count,
             "faltas_anteriores": previous_misses,
             "taxa_faltas_hist": previous_misses / max(previous_count, 1),
-            "vinculo_trabalho": appointment_link if appointment_link in {
-                "CLT", "Autônomo/Informal", "Desempregado", "Aposentado", "Estudante"
-            } else occupations.get(occupation, "Outra"),
+            "vinculo_trabalho": (
+                "Outra" if appointment_link == "Prefiro não informar"
+                else appointment_link if appointment_link in {
+                    "CLT", "Autônomo/Informal", "Desempregado", "Aposentado", "Estudante"
+                } else occupations.get(occupation, "Outra")
+            ),
             "tipo_atendimento": row["tipo_atendimento"],
             "especialidade": _model_specialty(row["especialidade"]),
             "turno": "Manhã" if appointment_at.hour < 12 else "Tarde",

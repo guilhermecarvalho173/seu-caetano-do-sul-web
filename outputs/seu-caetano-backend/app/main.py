@@ -1436,6 +1436,79 @@ def dashboard_summary():
         "warning": "Indicadores calculados apenas com os registros sintéticos TESTE-SCS.",
     }
 
+
+@app.get("/api/dashboard/simulated-reminders")
+def simulated_reminder_summary():
+    """Return only n8n reminder events explicitly marked as synthetic simulations."""
+    try:
+        client = get_supabase_client()
+        patient_codes = sorted(_demo_patient_codes())
+        event_types = ["lembrete_d1_simulado", "lembrete_d7_simulado"]
+        rows: list[dict] = []
+        offset = 0
+        page_size = 1000
+
+        while True:
+            response = (
+                client.table("logs_eventos")
+                .select("tipo_evento,risco_noshow_nivel,detalhes_json,created_at")
+                .in_("codigo_sintetico_paciente", patient_codes)
+                .in_("tipo_evento", event_types)
+                .order("created_at", desc=True)
+                .range(offset, offset + page_size - 1)
+                .execute()
+            )
+            page = _normalize_supabase_rows(response.data, "logs_eventos")
+            rows.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
+
+        counts = {"d1": 0, "d7": 0, "total": 0}
+        by_risk = {"baixo": 0, "medio": 0, "alto": 0, "pendente": 0}
+        latest_event_at = None
+        for row in rows:
+            details = row.get("detalhes_json")
+            if isinstance(details, str):
+                try:
+                    details = json.loads(details)
+                except json.JSONDecodeError:
+                    details = {}
+            if not isinstance(details, dict) or str(details.get("simulado", "")).lower() != "true":
+                continue
+
+            event_type = row.get("tipo_evento")
+            if event_type == "lembrete_d1_simulado":
+                counts["d1"] += 1
+            elif event_type == "lembrete_d7_simulado":
+                counts["d7"] += 1
+            else:
+                continue
+
+            counts["total"] += 1
+            risk = str(row.get("risco_noshow_nivel") or "pendente").lower()
+            if risk == "médio":
+                risk = "medio"
+            by_risk[risk if risk in by_risk else "pendente"] += 1
+            event_at = row.get("created_at")
+            if event_at and (latest_event_at is None or str(event_at) > str(latest_event_at)):
+                latest_event_at = event_at
+
+        return {
+            "counts": counts,
+            "by_risk": by_risk,
+            "latest_event_at": latest_event_at,
+            "refreshed_at": datetime.now(timezone.utc).isoformat(),
+            "demo": True,
+            "messages_sent": False,
+        }
+    except Exception:
+        logger.exception("Falha ao carregar os lembretes simulados do Supabase")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível carregar os lembretes simulados do Supabase.",
+        ) from None
+
 @app.get("/api/no-show/demo")
 def demo_no_show_scores():
     now = datetime.now(timezone.utc)

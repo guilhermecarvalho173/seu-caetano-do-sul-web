@@ -810,7 +810,36 @@ async function loadDashboard() {
     status.textContent = "Não foi possível carregar o cenário. Verifique se o backend está ativo.";
     console.error(error);
   }
+  await loadSimulatedReminderMetrics();
 }
+
+async function loadSimulatedReminderMetrics(silent = false) {
+  const status = document.getElementById("sim-reminders-live-status");
+  if (!silent) status.textContent = "Atualizando os eventos simulados...";
+  try {
+    const data = await apiRequest("/api/dashboard/simulated-reminders");
+    document.getElementById("sim-reminder-d7").textContent = data.counts.d7.toLocaleString("pt-BR");
+    document.getElementById("sim-reminder-d1").textContent = data.counts.d1.toLocaleString("pt-BR");
+    document.getElementById("sim-reminder-total").textContent = data.counts.total.toLocaleString("pt-BR");
+    const lastEvent = data.latest_event_at
+      ? new Date(data.latest_event_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })
+      : "nenhum evento registrado ainda";
+    status.textContent = `Atualiza automaticamente a cada 30 segundos. Último evento: ${lastEvent}. Nenhuma mensagem foi enviada.`;
+  } catch (error) {
+    status.textContent = "Não foi possível carregar os lembretes simulados. Confira o backend e a tabela logs_eventos.";
+    console.error("Não foi possível carregar os lembretes simulados", error);
+  }
+}
+
+document.getElementById("refresh-sim-reminders").addEventListener("click", () => {
+  void loadSimulatedReminderMetrics();
+});
+
+window.setInterval(() => {
+  if (document.getElementById("view-gestao").classList.contains("active")) {
+    void loadSimulatedReminderMetrics(true);
+  }
+}, 30000);
 
 setupPipelineAttendance();
 setupRiskPage();

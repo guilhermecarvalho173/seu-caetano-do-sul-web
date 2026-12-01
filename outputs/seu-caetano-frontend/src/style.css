@@ -86,3 +86,7 @@ body.high-contrast :focus-visible{outline:3px solid #000!important;outline-offse
 .top{justify-content:flex-start}
 .brand-logo{display:block;width:138px;height:116px;object-fit:contain;mix-blend-mode:multiply}
 @media(max-width:520px){.brand-logo{width:112px;height:96px}}
+
+/* Faixa de marca com o logo como fundo, separada do painel principal. */
+.top{height:176px;margin-bottom:24px;border:1px solid var(--line);border-radius:22px;background-color:#f4faf6;background-image:url("/logo-seu-caetano.jpg"),radial-gradient(circle at 86% 40%,#36a5781a,transparent 30%),linear-gradient(110deg,#fff 0%,#f4faf6 60%,#e3f3eb 100%);background-repeat:no-repeat;background-position:24px center,center,center;background-size:152px 152px,auto,cover;background-blend-mode:multiply,normal,normal;box-shadow:var(--shadow)}
+@media(max-width:520px){.top{height:126px;border-radius:18px;background-position:10px center,center,center;background-size:104px 104px,auto,cover}}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#13795b">
+  <title>Seu Caetano do Sul</title>
+  <script type="module" crossorigin src="./assets/index-z6dPbk9E.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DbjWGczt.css">
+</head>
+<body>
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+<div class="wrap">
+<header class="top"><div class="brand"><div><div class="eyebrow">Projeto de saúde digital</div><h1>Seu Caetano do Sul</h1></div></div></header>
+<section class="hero" aria-labelledby="title"><div><h2 id="title">Mais facilidade para cuidar da sua saúde.</h2><p><strong>Menos faltas, mais vagas.</strong> O sistema prevê quem tem mais chance de faltar a uma consulta ou exame, avisa pelo WhatsApp de um jeito que facilita <strong>confirmar, remarcar ou cancelar</strong>, e oferece a vaga liberada para quem está na fila de espera.</p></div><div class="hero-mark" aria-hidden="true">✳</div></section>
+<nav class="nav" aria-label="Frentes do protótipo" role="tablist"><button role="tab" id="tab-cidadao" aria-controls="view-cidadao" aria-selected="true" tabindex="0">Atendimento</button><button role="tab" id="tab-risco" aria-controls="view-risco" aria-selected="false" tabindex="-1">Risco de faltas</button><button role="tab" id="tab-gestao" aria-controls="view-gestao" aria-selected="false" tabindex="-1">Painel de gestão</button></nav>
+<main id="conteudo">
+<section class="view active" role="tabpanel" id="view-cidadao" aria-labelledby="tab-cidadao">
+<div class="grid cols"><article class="card"><h3>Como posso ajudar?</h3><p class="sub">Descreva com suas palavras o que você precisa.</p><div class="chatbox" id="chat" role="log" aria-live="polite" aria-relevant="additions text"><div class="bubble assistant">Olá! Posso ajudar você a encontrar um serviço ou entender como confirmar, cancelar ou pedir remarcação de um agendamento.</div></div><div class="row compose"><label class="sr" for="msg">Digite sua solicitação</label><input id="msg" type="text" placeholder="Escreva aqui o que você precisa" autocomplete="off"><button class="btn primary" id="send">Enviar</button><button class="btn secondary" id="voice" aria-label="Falar solicitação">🎙 Falar</button></div><div class="chat-actions" aria-label="Ações do atendimento"></div><p class="hint" id="voice-status">A voz é opcional. Você pode usar o campo de texto e o teclado.</p><details class="demo-code-lookup"><summary>Consultar agendamentos recentes</summary><p class="smallprint">Use o código da lista no chat para cancelar ou remarcar esse agendamento.</p><button class="btn secondary" id="load-demo-codes" type="button">Carregar códigos</button><div id="demo-code-list" role="status" aria-live="polite"></div></details></article>
+<aside class="card"><h3>Serviços em destaque</h3><p class="sub">Exemplos para explorar no protótipo</p><div id="service-list" aria-live="polite"></div><p id="services-status" class="smallprint" role="status">Carregando serviços...</p><p class="smallprint">A disponibilidade real deve vir de sistemas oficiais autorizados.</p></aside></div>
+  <section class="card live-reminders" aria-labelledby="live-reminders-title">
+    <div class="live-reminders-heading">
+      <div>
+        <h3 id="live-reminders-title">WhatsApp simulado — Saúde de São Caetano do Sul</h3>
+        <p class="sub">Mensagens fictícias registradas pelo n8n. Nenhuma mensagem real é enviada.</p>
+      </div>
+      <button class="btn secondary" id="refresh-sim-reminders" type="button">Atualizar agora</button>
+    </div>
+    <div class="grid live-reminder-kpis">
+      <article class="live-reminder-stat"><div class="label">Risco baixo</div><div class="num" id="sim-reminder-risk-low">—</div></article>
+      <article class="live-reminder-stat"><div class="label">Risco moderado</div><div class="num" id="sim-reminder-risk-moderate">—</div></article>
+      <article class="live-reminder-stat"><div class="label">Risco alto</div><div class="num" id="sim-reminder-risk-high">—</div></article>
+      <article class="live-reminder-stat"><div class="label">Total simulado</div><div class="num" id="sim-reminder-total">—</div></article>
+    </div>
+    <h4 class="sim-message-heading">30 mensagens mais recentes <span>atualiza a cada 5 s</span></h4>
+    <div id="sim-reminder-messages" class="sim-message-feed" aria-label="Mensagens fictícias mais recentes" aria-busy="true">
+      <p class="smallprint">Carregando mensagens simuladas...</p>
+    </div>
+    <p id="sim-reminders-live-status" class="smallprint" role="status" aria-live="polite">Carregando eventos simulados...</p>
+  </section>
+</section>
+<section class="view" role="tabpanel" id="view-risco" aria-labelledby="tab-risco" hidden>
+<div class="grid cols"><article class="card"><h3>Prioridade dos agendamentos</h3><p class="sub">Risco calculado pelo modelo da pipeline nos registros sintéticos do Supabase. Atualiza após ações no chat.</p><p id="risk-model-status" class="smallprint">Carregando modelo e métricas...</p><div class="table-wrap"><table><caption class="sr">Agendamentos sintéticos ordenados por prioridade e estado</caption><thead><tr><th>Agendamento</th><th>Unidade / especialidade</th><th>Tipo</th><th>Data e hora</th><th>Status</th><th>Prioridade</th><th>Ação sugerida</th></tr></thead><tbody></tbody></table><p id="risk-status" class="smallprint" role="status">Carregando registros fictícios...</p></div></article><aside class="card"><h3>Como evoluir para um modelo real</h3><p class="sub">A demonstração deixa explícito o caminho de validação.</p><ol><li>Definir a falta e o momento da previsão.</li><li>Usar histórico autorizado e minimizado.</li><li>Comparar com uma regra de referência.</li><li>Avaliar erros, cobertura e calibração.</li><li>Revisar vieses antes de apoiar decisões.</li></ol></aside></div>
+</section>
+<section class="view" role="tabpanel" id="view-gestao" aria-labelledby="tab-gestao" hidden>
+  <section class="card pipeline-card" aria-labelledby="pipeline-title">
+    <h3 id="pipeline-title">Cenário de impacto da pipeline</h3>
+    <p class="sub">Comparação sintética entre uma operação sem o sistema e uma operação simulada com lembretes segmentados e reaproveitamento de vagas.</p>
+    <div class="pipeline-filters" aria-label="Filtros de visualização">
+      <label>Unidade<select id="pipeline-unit-filter"><option value="">Todas</option></select></label>
+      <label>Tipo de atendimento<select id="pipeline-type-filter"><option value="">Todos</option><option value="consulta">Consultas</option><option value="exame">Exames</option></select></label>
+    </div>
+    <p class="smallprint filter-note">Unidade filtra o gráfico correspondente; tipo filtra a comparação por serviço. Os cards e as distribuições históricas mostram o total demonstrativo.</p>
+    <div class="grid four pipeline-kpis">
+      <article class="card kpi"><div class="label">Taxa de falta com o sistema</div><div class="num" id="sim-with-system">—</div><div class="delta">Estimativa do cenário</div></article>
+      <article class="card kpi"><div class="label">Redução relativa estimada</div><div class="num" id="sim-reduction">—</div><div class="delta">Não medida em campo</div></article>
+      <article class="card kpi"><div class="label">Vagas reaproveitadas pela fila</div><div class="num" id="sim-reused">—</div><div class="delta">Na simulação da fila</div></article>
+      <article class="card kpi"><div class="label">Pessoas aguardando na fila</div><div class="num" id="sim-waiting">—</div><div class="delta">Registros sintéticos ativos</div></article>
+      <article class="card kpi"><div class="label">Lembretes enviados</div><div class="num" id="sim-reminders">—</div><div class="delta">Na simulação da pipeline</div></article>
+      <article class="card kpi"><div class="label">Confirmações</div><div class="num" id="sim-confirmations">—</div><div class="delta">Registradas na simulação</div></article>
+      <article class="card kpi"><div class="label">Remarcações</div><div class="num" id="sim-reschedules">—</div><div class="delta">Registros sintéticos no Supabase</div></article>
+      <article class="card kpi"><div class="label">Cancelamentos</div><div class="num" id="sim-cancellations">—</div><div class="delta">Registrados na base sintética</div></article>
+    </div>
+    <div class="grid cols pipeline-charts">
+      <article class="card"><h3>Taxa de falta por unidade</h3><p class="sub">Sem o sistema × com o sistema (simulado)</p><div id="pipeline-units-chart" class="sim-chart" aria-live="polite"></div></article>
+      <article class="card"><h3>Taxa de falta por especialidade</h3><p class="sub">Sem o sistema × com o sistema (simulado)</p><div id="pipeline-specialties-chart" class="sim-chart" aria-live="polite"></div></article>
+    </div>
+    <p id="pipeline-status" class="smallprint" role="status">Carregando simulação arquivada da pipeline...</p>
+
+  </section>
+  <p class="smallprint">Dados fictícios. Não usar para decisões sobre atendimentos reais.</p>
+</section>
+</main>
+<footer class="foot">Protótipo acadêmico · Interface demonstrativa · Conteúdo em linguagem simples · Navegue pelas abas com Tab e pelas opções com as setas do teclado.</footer>
+</div>
+
+</body>
+</html>
+
+

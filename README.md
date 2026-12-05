@@ -264,3 +264,23 @@ Copie a origem do domínio Vercel implantado (por exemplo `https://seu-projeto.v
 - Variáveis: `outputs/seu-caetano-backend/.env.example` e `outputs/seu-caetano-frontend/.env.example`.
 - SQL de demonstração: `outputs/seu-caetano-backend/supabase_*.sql`.
 - Workflow n8n: `outputs/n8n/SCS - 01 Simulação de Lembretes (Automático + Manual).json`.
+
+## Evolução MVP 4.1 — prévia de UX/UI e acessibilidade
+
+A interface 4.1 está disponível como demonstração independente em `/v4.1/index.html` quando esta branch for implantada na Vercel. Ela preserva a aplicação original na rota principal, o backend FastAPI, Supabase e n8n.
+
+- Portal do cidadão e do gestor, agenda, fila, assistente, indicadores e vigilância epidemiológica com dados sintéticos.
+- Inter, favicon, transições com suporte a movimento reduzido, modo dislexia (fonte, espaçamento e fundo), leitura por áudio, contraste, reconhecimento de voz e integração externa VLibras.
+- A prévia utiliza armazenamento local com chaves isoladas e não chama a API original. Não envia mensagens reais pelo WhatsApp. Não use dados pessoais reais.
+
+### Testar a prévia
+
+```bash
+cd outputs/seu-caetano-frontend
+npm ci
+npm run dev
+```
+
+Abra a origem indicada pelo Vite seguida de `/v4.1/index.html`. Para verificar o build, execute `npm run build` e `npm run preview`. Na Vercel, mantenha o Root Directory e a configuração Vite originais; o diretório `public/v4.1` é copiado para `dist/v4.1`. Verifique o deploy de preview antes de promover a versão.
+
+A migração da interface para os endpoints reais, o modelo de autorização, a homologação de WhatsApp, DataSul, LGPD, WCAG 2.2 AA e testes de carga permanecem pendentes. Não se trata de serviço municipal oficial ou pronto para produção. A [documentação complementar](README-MVP-4.1.md) registra requisitos e limitações.

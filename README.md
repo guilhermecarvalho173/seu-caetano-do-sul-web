@@ -43,7 +43,7 @@ Seguimos as diretrizes da WCAG 2.2 nível AA como referência, mas a plataforma 
 
 ## Como funciona
 
-A versão principal tem um frontend em JavaScript (Vite) conectado a uma API em Python com FastAPI. A API reúne as rotas de agendamento, painel de gestão, previsão de faltas e assistente, e consulta o Supabase, onde ficam os registros demonstrativos. Um workflow no n8n, acionado diariamente ou de forma manual, lê os agendamentos sintéticos e registra os lembretes simulados de acordo com a faixa de risco de cada paciente.
+A versão principal tem um frontend em JavaScript (Vite) conectado a uma API em Python com FastAPI. A API reúne as rotas de agendamento, painel de gestão, previsão de faltas e assistente, e consulta o Supabase, onde ficam os registros demonstrativos. No n8n, três workflows completam a automação: o primeiro, acionado diariamente ou de forma manual, registra os lembretes simulados de acordo com a faixa de risco de cada paciente; o segundo recebe a resposta do paciente e confirma, cancela ou orienta a remarcação, liberando a vaga para a fila; o terceiro registra se quem estava na fila aceitou a vaga ou a repassa ao próximo.
 
 O modelo de previsão é uma regressão logística treinada com scikit-learn sobre dados sintéticos. Nós a comparamos com uma rede neural (MLP) e a escolhemos por ter obtido o melhor resultado de AUC-ROC no conjunto de teste. A variável que mais pesa na previsão é o vínculo de trabalho, seguida do histórico de faltas e da antecedência do agendamento.
 
@@ -72,7 +72,7 @@ A [minuta do Relatório de Impacto Ético e LGPD](docs/mvp-4.1/GOVERNANCA.md) de
 | Python e FastAPI | API e serviços da aplicação |
 | scikit-learn | Modelo de previsão de faltas |
 | Supabase (PostgreSQL) | Banco de dados demonstrativo |
-| n8n | Automação dos lembretes simulados |
+| n8n | Lembretes simulados, respostas do paciente e oferta de vagas da fila |
 | Web Speech API e VLibras | Recursos de acessibilidade |
 | Vercel e Render | Hospedagem do frontend e da API |
 
@@ -83,7 +83,7 @@ outputs/
   seu-caetano-frontend/      interface web (Vite)
     public/v4.1/             demonstração independente da versão 4.1
   seu-caetano-backend/       API FastAPI, modelos e scripts SQL do Supabase
-  n8n/                       workflow de simulação de lembretes
+  n8n/                       workflows de lembretes, respostas e fila (com imagens)
 docs/
   mvp-4.1/                   documentação acadêmica
 README.md
@@ -110,7 +110,7 @@ npm run dev
 
 A versão 4.1 fica disponível ao acrescentar `/v4.1/index.html` ao endereço local exibido pelo Vite.
 
-As instruções para executar a API, configurar o Supabase, importar o workflow do n8n e publicar os serviços estão no [manual técnico](MANUAL-TECNICO.md).
+As instruções para executar a API, configurar o Supabase, importar os workflows do n8n e publicar os serviços estão no [manual técnico](MANUAL-TECNICO.md).
 
 ## Documentação acadêmica
 

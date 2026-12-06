@@ -8,7 +8,7 @@ Escopo: arquivo oficial de quatro páginas, seções 3–9, e documento específ
 | Modelo preditivo (.pkl/.h5), fase 3 | `modelo.pkl`, `treinar.py`, `prever.py`, `modelo.json`; regressão logística com 2.400 registros sintéticos; recall, precisão, AUC, baseline, grupos. Redes neurais são sugestão, não exigência. |
 | Pipeline ETL, fase 3–4 | `etl.py`, `agendamentos_demo.csv` e `epidemiologia.py`, execução local testada. Produção necessita fonte autorizada e orquestração. |
 | Processamento de texto ou imagem | `index.html`: função intent, assistente com voz/texto; comandos exatos do WhatsApp em `server.py`. Não realiza diagnóstico. |
-| n8n/Make ativo e testes, fase 4 | `workflow-n8n.json` importável, servidor local e seis testes; ativação real n8n e teste integrado externo pendentes. |
+| n8n/Make ativo e testes, fase 4 | Três workflows importáveis em `outputs/n8n/` (lembretes, respostas do paciente e aceite de vaga), ligados ao Supabase demonstrativo; ativação em instância n8n e teste integrado externo dependem da equipe. |
 | Lembretes via WhatsApp | Fila local, opt-in, deduplicação, horários por faixa de risco, webhook assinado e Cloud API preparada para número de teste. Requer token/template e homologação. |
 | Vigilância epidemiológica local / DataSul (seção 6) | `epidemiologia.py`, `epidemiologia.json`, dashboard; 208 semanas sintéticas, avaliação temporal, quatro semanas previstas. Integração DataSul real pendente: exportação agregada autorizada, esquema e metadados não recebidos. Não confundir com previsão real. |
 | Triagem de casos crônicos (seção 6) | Assistente direciona demandas administrativas; protocolo clínico de triagem e encaminhamento humano precisam ser definidos com profissionais da rede. Não inferir diagnóstico por IA. |

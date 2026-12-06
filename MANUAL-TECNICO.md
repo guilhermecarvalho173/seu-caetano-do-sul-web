@@ -1,6 +1,6 @@
 # Manual técnico — Seu Caetano do Sul
 
-Protótipo demonstrativo de atendimento digital em saúde. O repositório reúne uma interface web em JavaScript/Vite, uma API Python/FastAPI, scripts SQL complementares para Supabase e um workflow n8n que simula lembretes. Os dados usados na demonstração são sintéticos. O workflow deste repositório não envia mensagens pelo WhatsApp.
+Protótipo demonstrativo de atendimento digital em saúde. O repositório reúne uma interface web em JavaScript/Vite, uma API Python/FastAPI, scripts SQL complementares para Supabase e três workflows n8n (lembretes, respostas do paciente e aceite de vaga pela fila). Os dados usados na demonstração são sintéticos. Os workflows deste repositório não enviam mensagens pelo WhatsApp.
 
 > **Uso demonstrativo:** não use esta aplicação para decisões clínicas ou para administrar atendimentos reais. Não coloque dados pessoais ou de saúde reais no banco demonstrativo, nos logs, no n8n ou em issues/commits do GitHub.
 
@@ -10,7 +10,7 @@ Protótipo demonstrativo de atendimento digital em saúde. O repositório reúne
 outputs/
 ├── seu-caetano-frontend/       # SPA/PWA demonstrativa em JavaScript e Vite
 ├── seu-caetano-backend/        # API FastAPI, modelo de risco, migrações e seed SQL
-└── n8n/                        # Workflow para simular lembretes D-1/D-7
+└── n8n/                        # Três workflows: lembretes, respostas do paciente e aceite de vaga
 ```
 
 ### Como as partes se comunicam
@@ -24,7 +24,7 @@ API FastAPI (Render)
    ▼
 Supabase (Postgres)
 
-n8n ── credencial Supabase ──► lê agendamentos/logs e grava lembretes simulados em logs_eventos
+n8n ── credencial Supabase ──► 01 grava lembretes simulados; 02 confirma/cancela via funções SQL; 03 atualiza a fila_espera
 ```
 
 O frontend não acessa o Supabase diretamente e não deve conter chaves secretas. O backend fornece as rotas para chat, agendamento demonstrativo, risco e painel. As ações do chat são limitadas aos registros sintéticos e às funções SQL de demonstração. O n8n é uma trilha independente, usada para simular a cadência e registrar mensagens no histórico; ele não é necessário para iniciar o frontend ou a API.
@@ -203,6 +203,15 @@ Para configurar em uma instância n8n:
 
 O fluxo consulta o histórico para evitar duplicar eventos já simulados. Para uma nova demonstração, ajuste com cuidado a data de consulta de um agendamento sintético elegível ou use outros registros sintéticos. Não use telefone real nem habilite nodes de envio Z-API neste fluxo. A execução automática grava no banco em cada rodada e pode gerar novos eventos; desative-a quando terminar a demonstração.
 
+## Workflows n8n: respostas do paciente e aceite de vaga
+
+Arquivos: `outputs/n8n/SCS - 02 Respostas do Paciente (Webhook).json` e `outputs/n8n/SCS - 03 Aceite de Vaga pela Fila (Webhook).json`. As imagens dos três fluxos ficam em `outputs/n8n/imagens/`.
+
+- **02 Respostas do paciente:** webhook `POST /webhook/scs-resposta-paciente` com `codigo_paciente`, `agendamento_id` e `texto`. Interpreta 1/2/3 ou texto livre; confirma (`demo_confirm_appointment`) ou cancela (`demo_cancel_appointment`, que libera a vaga e oferece ao próximo da fila); registra `confirmado_whatsapp` ou `cancelado_whatsapp`; orienta a remarcação; palavras de urgência levam à orientação SAMU 192 / UPA e a um alerta simulado à equipe.
+- **03 Aceite de vaga pela fila:** webhook `POST /webhook/scs-resposta-oferta` com `fila_id` e `texto`. SIM muda a inscrição para `realocado` e registra `vaga_realocada_sucesso`; NÃO muda para `expirado_ou_recusado` e oferece a vaga ao próximo `aguardando` da mesma unidade e especialidade.
+
+Para configurar: importe os arquivos, troque a URL no nó **Configuração** de cada um e selecione a credencial Supabase nos nós HTTP. Os passos de teste com `curl` estão em `outputs/n8n/README.md`. Ambos aceitam somente pacientes `TESTE-SCS-001` a `TESTE-SCS-100` e não enviam WhatsApp real.
+
 ## Publicar a API no Render
 
 Crie/conecte um **Web Service** ao repositório GitHub:
@@ -263,4 +272,4 @@ Copie a origem do domínio Vercel implantado (por exemplo `https://seu-projeto.v
 - Execução do frontend: `outputs/seu-caetano-frontend/README.md`.
 - Variáveis: `outputs/seu-caetano-backend/.env.example` e `outputs/seu-caetano-frontend/.env.example`.
 - SQL de demonstração: `outputs/seu-caetano-backend/supabase_*.sql`.
-- Workflow n8n: `outputs/n8n/SCS - 01 Simulação de Lembretes (Automático + Manual).json`.
+- Workflows n8n: `outputs/n8n/` (01 lembretes, 02 respostas do paciente, 03 aceite de vaga) e `outputs/n8n/README.md`.

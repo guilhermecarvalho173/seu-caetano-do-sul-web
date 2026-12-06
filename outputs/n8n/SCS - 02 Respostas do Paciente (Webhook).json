@@ -1,0 +1,682 @@
+{
+  "name": "SCS - 02 Respostas do Paciente (Webhook)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "scs-resposta-paciente",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8a79c073-913a-47a8-b4e3-776ecb92078f",
+      "name": "Resposta do paciente (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "8a86040c-5069-456a-8e8b-44441616f416"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Troque pela URL do seu projeto Supabase (Project Settings > API).\nconst SUPABASE_URL = 'https://SEU-PROJETO.supabase.co';\n\nconst body = $json.body || $json;\nconst codigo = String(body.codigo_paciente || '').trim().toUpperCase();\nconst agendamentoId = Number(body.agendamento_id);\nconst texto = String(body.texto || '').trim();\nif (!/^TESTE-SCS-\\d{3}$/.test(codigo) || !Number.isInteger(agendamentoId) || !texto) {\n  return [{ json: { supabase_url: SUPABASE_URL, valido: false,\n    erro: 'Envie codigo_paciente (TESTE-SCS-001 a 100), agendamento_id e texto.' } }];\n}\nreturn [{ json: { supabase_url: SUPABASE_URL, valido: true,\n  codigo_paciente: codigo, agendamento_id: agendamentoId, texto } }];"
+      },
+      "id": "55dc1f20-19de-4e61-9535-757215899305",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/agendamentos?id=eq.{{ $json.agendamento_id || 0 }}&select=id,status,unidade_saude,especialidade,risco_noshow_nivel,data_hora_consulta",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "id": "d6560fcb-563a-438f-aac9-e44d37ba59a7",
+      "name": "Buscar agendamento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        300
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Configuração').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.id !== undefined);\nconst ag = rows[0] || null;\nif (!cfg.valido) return [{ json: { ...cfg, intencao: 'invalida' } }];\nif (!ag) return [{ json: { ...cfg, intencao: 'invalida', erro: 'Agendamento não encontrado.' } }];\n\nconst t = cfg.texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();\n// Regra de segurança: palavras de urgência sempre vêm primeiro. Não é triagem clínica.\nconst urgencia = ['dor no peito', 'falta de ar', 'desmai', 'sangramento', 'convuls', 'avc', 'infarto', 'nao consigo respirar'];\nlet intencao = 'outro';\nif (urgencia.some(p => t.includes(p))) intencao = 'urgencia';\nelse if (/^1\\b/.test(t) || /\\b(confirm|sim|vou sim|estarei|vou comparecer)/.test(t)) intencao = 'confirmar';\nelse if (/^2\\b/.test(t) || /\\b(remarc|mudar|trocar|outro dia|outra data|outro horario)/.test(t)) intencao = 'remarcar';\nelse if (/^3\\b/.test(t) || /\\b(cancel|desmarc|nao vou|nao poderei|nao posso ir)/.test(t)) intencao = 'cancelar';\nelse if (/\\b(atendente|pessoa|humano)/.test(t)) intencao = 'atendente';\n\nreturn [{ json: { ...cfg, intencao,\n  unidade_saude: ag.unidade_saude, especialidade: ag.especialidade,\n  risco_noshow_nivel: ag.risco_noshow_nivel || null,\n  data_hora_consulta: ag.data_hora_consulta, status_atual: ag.status } }];"
+      },
+      "id": "aa5d89fb-58f3-4940-aca8-be91b3e7e699",
+      "name": "Entender resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "0f33a3a4-e7ae-4863-8ca4-96c3a75898d8",
+                    "leftValue": "={{ $json.intencao }}",
+                    "rightValue": "confirmar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "confirmar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "7f19eca8-0c44-4821-a10e-47c95985a922",
+                    "leftValue": "={{ $json.intencao }}",
+                    "rightValue": "cancelar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cancelar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "b461becd-64c2-4672-840d-50a7c4714f6b",
+                    "leftValue": "={{ $json.intencao }}",
+                    "rightValue": "urgencia",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "urgencia"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "outras respostas"
+        }
+      },
+      "id": "3d928d84-3553-4bc0-b5c6-ffe1510a02ac",
+      "name": "Qual intenção?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1040,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/rpc/demo_confirm_appointment",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_patient_code: $json.codigo_paciente, p_appointment_id: $json.agendamento_id }) }}"
+      },
+      "id": "d7c37cf0-8e50-4ea0-8bd0-436c4a5b8490",
+      "name": "Confirmar no Supabase",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "e7653966-bf90-4ede-984d-245b94cf081b",
+              "leftValue": "={{ $json.status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "confirmado"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ab2b7fef-a23f-47dd-ad47-227c21f886f5",
+      "name": "Confirmou?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/logs_eventos",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ agendamento_id: $('Entender resposta').first().json.agendamento_id, codigo_sintetico_paciente: $('Entender resposta').first().json.codigo_paciente, unidade_saude: $('Entender resposta').first().json.unidade_saude, especialidade: $('Entender resposta').first().json.especialidade, risco_noshow_nivel: $('Entender resposta').first().json.risco_noshow_nivel, tipo_evento: 'confirmado_whatsapp', detalhes_json: { origem: 'n8n_02_respostas', texto_recebido: $('Entender resposta').first().json.texto } }) }}"
+      },
+      "id": "0919ea38-0a72-49a8-bc6c-1414e5a3949a",
+      "name": "Registrar confirmação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/rpc/demo_cancel_appointment",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_patient_code: $json.codigo_paciente, p_appointment_id: $json.agendamento_id }) }}"
+      },
+      "id": "ee0f9cd7-7684-4cd0-8f82-5d08a54d71e7",
+      "name": "Cancelar no Supabase",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        200
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "1668d4f4-c100-4a3b-853f-a06d7e5e09f9",
+              "leftValue": "={{ $json.status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "cancelado"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0163ca93-9c68-4969-9e80-4580c98ffed1",
+      "name": "Cancelou?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/logs_eventos",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ agendamento_id: $('Entender resposta').first().json.agendamento_id, codigo_sintetico_paciente: $('Entender resposta').first().json.codigo_paciente, unidade_saude: $('Entender resposta').first().json.unidade_saude, especialidade: $('Entender resposta').first().json.especialidade, risco_noshow_nivel: $('Entender resposta').first().json.risco_noshow_nivel, tipo_evento: 'cancelado_whatsapp', detalhes_json: { origem: 'n8n_02_respostas', texto_recebido: $('Entender resposta').first().json.texto } }) }}"
+      },
+      "id": "0cb4dceb-1e28-4cd5-bb18-c4a38dca1533",
+      "name": "Registrar cancelamento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        200
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "f826ada9-eb6e-47c2-87b6-a11e3400648e",
+              "leftValue": "={{ $('Cancelar no Supabase').first().json.waitlist_offer_created }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "af17454e-aefc-4d91-b431-c1d8ce2a0ddb",
+      "name": "Vaga ofertada à fila?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/fila_espera?status_fila=eq.oferta_enviada&unidade_saude=eq.{{ encodeURIComponent($('Entender resposta').first().json.unidade_saude) }}&especialidade=eq.{{ encodeURIComponent($('Entender resposta').first().json.especialidade) }}&order=oferta_enviada_at.desc&limit=1&select=id,status_fila,oferta_enviada_at",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "id": "0918cea5-cf50-4538-b023-402404e3b288",
+      "name": "Buscar oferta criada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2340,
+        200
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Simulação: em produção, este nó envia o alerta para o canal da equipe da unidade.\nconst r = $('Entender resposta').first().json;\nreturn [{ json: { alerta_equipe: true,\n  alerta: `Mensagem com sinal de urgência no agendamento ${r.agendamento_id} (${r.unidade_saude}).` } }];"
+      },
+      "id": "7e04c179-e5fd-4fb2-a100-57b8be285028",
+      "name": "Alertar equipe (simulado)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Entender resposta').first().json;\nconst res = $json || {};\nconst quando = r.data_hora_consulta ? new Intl.DateTimeFormat('pt-BR', {\n  timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'\n}).format(new Date(r.data_hora_consulta)) : '';\nconst falhou = (node) => { try { return !!$(node).first().json.error; } catch { return false; } };\nlet mensagem, resultado = r.intencao, extra = {};\nswitch (r.intencao) {\n  case 'confirmar':\n    mensagem = falhou('Confirmar no Supabase')\n      ? 'Não conseguimos confirmar agora. Este agendamento já pode ter sido encerrado.'\n      : `Presença confirmada para ${quando}, na unidade ${r.unidade_saude}. Obrigado!`;\n    break;\n  case 'cancelar': {\n    const ok = !falhou('Cancelar no Supabase');\n    mensagem = ok ? 'Atendimento cancelado. Obrigado por avisar: a vaga será oferecida a outra pessoa.'\n                  : 'Não conseguimos cancelar agora. Este agendamento já pode ter sido encerrado.';\n    let oferta = null; try { oferta = $('Buscar oferta criada').first().json; } catch {}\n    if (oferta && oferta.id !== undefined) extra.oferta_fila_id = oferta.id;\n    break;\n  }\n  case 'remarcar':\n    mensagem = 'Para remarcar, escolha uma nova data no portal Seu Caetano do Sul ou responda \"atendente\". A vaga atual continua sua até a nova data ser confirmada.';\n    break;\n  case 'urgencia':\n    mensagem = 'Se for uma emergência, ligue agora para o SAMU (192) ou procure a UPA mais próxima. Nossa equipe foi avisada.';\n    extra.alerta_equipe = true;\n    break;\n  case 'atendente':\n    mensagem = 'Certo! Um atendente da unidade vai continuar esta conversa.';\n    break;\n  case 'invalida':\n    mensagem = r.erro || 'Requisição inválida.';\n    break;\n  default:\n    mensagem = 'Não entendi. Responda 1 para confirmar, 2 para remarcar ou 3 para cancelar.';\n}\nreturn [{ json: { agendamento_id: r.agendamento_id ?? null, intencao: r.intencao,\n  resposta_whatsapp_simulada: mensagem, ...extra } }];"
+      },
+      "id": "b403ba6f-522b-4d3e-8530-e24bd04db0a8",
+      "name": "Montar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "fc8fd40c-bef3-4c7d-8672-341a5f1ebbda",
+      "name": "Devolver resposta",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2860,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Fluxo 02 · Respostas do paciente\nRecebe a resposta ao lembrete (1 confirmar, 2 remarcar, 3 cancelar ou texto livre).\n\n- Confirmar e cancelar usam as funções do Supabase `demo_confirm_appointment` e `demo_cancel_appointment`.\n- O cancelamento libera a vaga e a oferece ao próximo da fila (feito pela própria função).\n- Palavras de urgência levam à orientação SAMU 192 / UPA. Não é triagem clínica.\n- Mensagens são simuladas: nada é enviado ao WhatsApp.\n\nAntes de usar: troque a URL no nó **Configuração** e escolha a credencial do Supabase nos nós HTTP.",
+        "width": 560,
+        "height": 320
+      },
+      "id": "5faa466d-9dd6-4073-8869-a25995cf6025",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -120
+      ]
+    }
+  ],
+  "connections": {
+    "Resposta do paciente (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Buscar agendamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar agendamento": {
+      "main": [
+        [
+          {
+            "node": "Entender resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entender resposta": {
+      "main": [
+        [
+          {
+            "node": "Qual intenção?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmar no Supabase": {
+      "main": [
+        [
+          {
+            "node": "Confirmou?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar confirmação": {
+      "main": [
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancelar no Supabase": {
+      "main": [
+        [
+          {
+            "node": "Cancelou?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar cancelamento": {
+      "main": [
+        [
+          {
+            "node": "Vaga ofertada à fila?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar oferta criada": {
+      "main": [
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertar equipe (simulado)": {
+      "main": [
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar resposta": {
+      "main": [
+        [
+          {
+            "node": "Devolver resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qual intenção?": {
+      "main": [
+        [
+          {
+            "node": "Confirmar no Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cancelar no Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alertar equipe (simulado)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmou?": {
+      "main": [
+        [
+          {
+            "node": "Registrar confirmação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancelou?": {
+      "main": [
+        [
+          {
+            "node": "Registrar cancelamento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vaga ofertada à fila?": {
+      "main": [
+        [
+          {
+            "node": "Buscar oferta criada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -1,0 +1,580 @@
+{
+  "name": "SCS - 03 Aceite de Vaga pela Fila (Webhook)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "scs-resposta-oferta",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8cabd3e7-8790-4ebb-b05d-83d0ac530829",
+      "name": "Resposta à oferta (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "5c99e630-cb19-4453-80d8-c3c622ef8b8b"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Troque pela URL do seu projeto Supabase (Project Settings > API).\nconst SUPABASE_URL = 'https://SEU-PROJETO.supabase.co';\n\nconst body = $json.body || $json;\nconst filaId = Number(body.fila_id);\nconst t = String(body.texto || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();\nlet decisao = 'indefinida';\nif (/^(1|sim|s|aceito|quero|pode ser)\\b/.test(t)) decisao = 'aceitar';\nelse if (/^(2|nao|n|recuso|nao quero|nao posso)\\b/.test(t)) decisao = 'recusar';\nreturn [{ json: { supabase_url: SUPABASE_URL, fila_id: Number.isInteger(filaId) ? filaId : null,\n  texto: body.texto || '', decisao } }];"
+      },
+      "id": "0ffdbd06-a4e1-4580-af26-0b043e6e532e",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/fila_espera?id=eq.{{ $json.fila_id || 0 }}&select=id,paciente_id,unidade_saude,especialidade,status_fila",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "id": "ece5dfc9-7ac0-4801-8014-7952b522d2d5",
+      "name": "Buscar oferta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        300
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/pacientes?id=eq.{{ $json.paciente_id || 0 }}&select=codigo_sintetico",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "id": "dca614e1-281f-4a76-8def-2198a0264edf",
+      "name": "Buscar código do paciente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        300
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Configuração').first().json;\nconst oferta = $('Buscar oferta').all().map(i => i.json).find(r => r && r.id !== undefined) || null;\nconst paciente = $input.all().map(i => i.json).find(r => r && r.codigo_sintetico) || null;\nlet acao = cfg.decisao, erro = null;\nif (!cfg.fila_id || !oferta) { acao = 'invalida'; erro = 'Oferta não encontrada.'; }\nelse if (oferta.status_fila !== 'oferta_enviada') { acao = 'invalida'; erro = `Esta oferta já está como \"${oferta.status_fila}\".`; }\nelse if (!paciente || !/^TESTE-SCS-\\d{3}$/.test(paciente.codigo_sintetico)) { acao = 'invalida'; erro = 'Somente pacientes sintéticos (TESTE-SCS-...).'; }\nelse if (acao === 'indefinida') { acao = 'invalida'; erro = 'Não entendi. Responda SIM para aceitar ou NÃO para recusar.'; }\nreturn [{ json: { ...cfg, acao, erro,\n  unidade_saude: oferta?.unidade_saude, especialidade: oferta?.especialidade,\n  codigo_paciente: paciente?.codigo_sintetico || null } }];"
+      },
+      "id": "480a9901-9702-40a5-a892-b0fbb2590c64",
+      "name": "Validar oferta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "48c2685b-0a10-486f-9e29-fb1218a10056",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "aceitar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "aceitar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "0c56247d-eb1d-452c-ae9e-eca1f39e0b36",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "recusar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "recusar"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "inválida"
+        }
+      },
+      "id": "5af7894c-f392-46dc-92b6-dc194e451e88",
+      "name": "Aceitou?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1300,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/fila_espera?id=eq.{{ $json.fila_id }}&status_fila=eq.oferta_enviada",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ status_fila: \"realocado\" }) }}"
+      },
+      "id": "0161b15d-5c11-44a7-b6dc-08f5ff8564ad",
+      "name": "Marcar como realocado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        120
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/logs_eventos",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ agendamento_id: null, codigo_sintetico_paciente: $('Validar oferta').first().json.codigo_paciente, unidade_saude: $('Validar oferta').first().json.unidade_saude, especialidade: $('Validar oferta').first().json.especialidade, risco_noshow_nivel: null, tipo_evento: 'vaga_realocada_sucesso', detalhes_json: { origem: 'n8n_03_aceite', fila_id: $('Validar oferta').first().json.fila_id } }) }}"
+      },
+      "id": "829253a4-8374-452a-95c8-35d6059fc7a6",
+      "name": "Registrar vaga realocada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        120
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/fila_espera?id=eq.{{ $json.fila_id }}&status_fila=eq.oferta_enviada",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ status_fila: \"expirado_ou_recusado\" }) }}"
+      },
+      "id": "83557a7b-2c36-481e-b9c3-dee1253571e3",
+      "name": "Marcar como recusado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        460
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/fila_espera?status_fila=eq.aguardando&unidade_saude=eq.{{ encodeURIComponent($('Validar oferta').first().json.unidade_saude) }}&especialidade=eq.{{ encodeURIComponent($('Validar oferta').first().json.especialidade) }}&order=prioridade.desc,created_at.asc&limit=1&select=id",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "id": "3fdd6196-9a09-410c-8b6c-abe7fdacdc5a",
+      "name": "Buscar próximo da fila",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        460
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "5fe56e32-1501-415d-a88c-2ad64b8cf45c",
+              "leftValue": "={{ $json.id }}",
+              "operator": {
+                "type": "number",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "42925084-4182-468e-9e78-b802d93fb780",
+      "name": "Tem próximo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('Configuração').first().json.supabase_url }}/rest/v1/fila_espera?id=eq.{{ $json.id }}&status_fila=eq.aguardando",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ status_fila: \"oferta_enviada\", oferta_enviada_at: new Date().toISOString() }) }}"
+      },
+      "id": "5cd22234-7b5c-40fd-ac88-bb67bf75b633",
+      "name": "Ofertar ao próximo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2340,
+        460
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase (dados sintéticos)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Validar oferta').first().json;\nlet mensagem, extra = {};\nif (r.acao === 'aceitar') {\n  mensagem = 'Vaga confirmada para você! A unidade vai enviar a data e o horário em seguida.';\n} else if (r.acao === 'recusar') {\n  mensagem = 'Tudo bem, você continua acompanhando pela fila. A vaga vai para a próxima pessoa.';\n  let prox = null; try { prox = $('Ofertar ao próximo').first().json; } catch {}\n  const row = Array.isArray(prox) ? prox[0] : prox;\n  if (row && row.id !== undefined) extra.nova_oferta_fila_id = row.id;\n  else extra.nova_oferta_fila_id = null;\n} else {\n  mensagem = r.erro || 'Requisição inválida.';\n}\nreturn [{ json: { fila_id: r.fila_id, decisao: r.acao, resposta_whatsapp_simulada: mensagem, ...extra } }];"
+      },
+      "id": "8341d6fa-71ef-4c73-873a-0b9a0cd3c1c6",
+      "name": "Montar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "6a4a5ca5-1c97-4271-aa0a-1c37d0c87ab2",
+      "name": "Devolver resposta",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2860,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Fluxo 03 · Aceite de vaga pela fila\nRecebe a resposta de quem recebeu a oferta de vaga (SIM ou NÃO).\n\n- SIM: a inscrição na fila passa para `realocado` e o evento `vaga_realocada_sucesso` é registrado.\n- NÃO: a inscrição passa para `expirado_ou_recusado` e a vaga é oferecida ao próximo da mesma unidade e especialidade.\n- Só aceita pacientes sintéticos (TESTE-SCS-...). Mensagens são simuladas.\n\nAntes de usar: troque a URL no nó **Configuração** e escolha a credencial do Supabase nos nós HTTP.",
+        "width": 560,
+        "height": 300
+      },
+      "id": "eb23849b-025b-44ad-aed2-672ef3aeeda8",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -120
+      ]
+    }
+  ],
+  "connections": {
+    "Resposta à oferta (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Buscar oferta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar oferta": {
+      "main": [
+        [
+          {
+            "node": "Buscar código do paciente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar código do paciente": {
+      "main": [
+        [
+          {
+            "node": "Validar oferta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar oferta": {
+      "main": [
+        [
+          {
+            "node": "Aceitou?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar como realocado": {
+      "main": [
+        [
+          {
+            "node": "Registrar vaga realocada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar vaga realocada": {
+      "main": [
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar como recusado": {
+      "main": [
+        [
+          {
+            "node": "Buscar próximo da fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar próximo da fila": {
+      "main": [
+        [
+          {
+            "node": "Tem próximo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ofertar ao próximo": {
+      "main": [
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar resposta": {
+      "main": [
+        [
+          {
+            "node": "Devolver resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aceitou?": {
+      "main": [
+        [
+          {
+            "node": "Marcar como realocado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar como recusado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem próximo?": {
+      "main": [
+        [
+          {
+            "node": "Ofertar ao próximo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
